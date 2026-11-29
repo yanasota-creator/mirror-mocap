@@ -68,6 +68,7 @@ tools/                     開発用（build.py, test_all.py, test_bridge.py, we
 | `10`〜`15-*.js` | 追加機能（下の「5. 機能の地図」） |
 | `16-face-extras.js` | 表情の固定・頬染め・うなずき・表情メーター |
 | `17-panel-nav.js` | 設定欄のタブ（`data-cat`）と検索（`/` キー） |
+| `19-voice.js` | ボイスチェンジャー。AudioWorklet（`VOICE_WORKLET`、blob URL で読む）の2タップ式ピッチシフト（窓45ms、等パワーのクロスフェード）→ イコライザー・帯域（電話）・リング変調（ロボット）・エコー → `voice.dest`（録画用、`recordingVoiceStream`）・モニター（ctx.destination）・送り先（`<audio>.setSinkId` で仮想ケーブルへ）。テストは OfflineAudioContext で 440Hz を通して周波数を数える |
 | `18-scenes.js` | シーン（設定の組み合わせを名前付きで保存・呼び出し。localStorage `mirror-mocap-scenes`、設定ファイルの `scenes`）。呼び出すときは各項目に change イベントを送り、手で変えたときと同じ処理を走らせる。ロックの解除は先に処理し、確認が出る |
 | `99-boot.js` | 起動処理、テスト用の入口 `window.__mocap` |
 

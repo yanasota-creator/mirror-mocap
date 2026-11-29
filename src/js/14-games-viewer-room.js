@@ -289,10 +289,11 @@ $('#bgmPlay').onclick = () => {
 $('#optBgmVol').oninput = () => { $('#bgmVolOut').textContent = $('#optBgmVol').value; if (bgm.gain) bgm.gain.gain.value = +$('#optBgmVol').value / 100; };
 // one audio track for the recorder: the BGM bus plus the microphone (the mic is not played back to the speakers)
 function recordingAudio() {
-  const micTrack = mic.stream?.getAudioTracks()[0];
+  const voiceStream = recordingVoiceStream(); // the changed voice when the voice changer is on
+  const micTrack = voiceStream?.getAudioTracks()[0];
   if (!bgm.el) return micTrack ?? null;
   const ctx = bgmGraph();
-  if (mic.stream && bgm.micFor !== mic.stream) { bgm.micSrc?.disconnect(); bgm.micSrc = ctx.createMediaStreamSource(mic.stream); bgm.micSrc.connect(bgm.dest); bgm.micFor = mic.stream; }
+  if (voiceStream && bgm.micFor !== voiceStream) { bgm.micSrc?.disconnect(); bgm.micSrc = ctx.createMediaStreamSource(voiceStream); bgm.micSrc.connect(bgm.dest); bgm.micFor = voiceStream; }
   return bgm.dest.stream.getAudioTracks()[0];
 }
 

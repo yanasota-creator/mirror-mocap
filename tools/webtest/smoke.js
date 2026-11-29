@@ -167,6 +167,36 @@ const cam = process.argv[2];
     await page.mouse.click(30, 700);
     return locked && back && stillLocked && saved && gone;
   });
+  await check('ボイスチェンジャー：440Hz が +12 で 880Hz、-12 で 220Hz、0 でそのまま', async () => {
+    // a 440 Hz tone through the pitch shifter, rendered offline; the frequency is counted from zero crossings
+    const hz = await ev(async () => {
+      const out = {};
+      for (const semis of [12, -12, 0, 5]) {
+        const sr = 48000, ctx = new OfflineAudioContext(1, sr * 1.5, sr);
+        const url = URL.createObjectURL(new Blob([window.__mocap.VOICE_WORKLET], { type: 'text/javascript' }));
+        await ctx.audioWorklet.addModule(url);
+        const osc = ctx.createOscillator(); osc.frequency.value = 440;
+        const node = new AudioWorkletNode(ctx, 'pitch-shifter', { outputChannelCount: [1] });
+        node.parameters.get('ratio').value = Math.pow(2, semis / 12);
+        osc.connect(node).connect(ctx.destination); osc.start();
+        const d = (await ctx.startRendering()).getChannelData(0).subarray(sr * 0.5); // skip the first window
+        let z = 0; for (let i = 1; i < d.length; i++) if (d[i - 1] < 0 && d[i] >= 0) z++;
+        out[semis] = z / (d.length / sr);
+      }
+      return out;
+    });
+    console.log('    voice Hz:', JSON.stringify(Object.fromEntries(Object.entries(hz).map(([k, v]) => [k, Math.round(v)]))));
+    const near = (v, want) => Math.abs(v - want) / want < 0.04;
+    return near(hz[12], 880) && near(hz[-12], 220) && near(hz[0], 440) && near(hz[5], 440 * Math.pow(2, 5 / 12));
+  });
+  await check('ボイスチェンジャーをオンにすると動き、録画用の音声が変えた声になる', async () => {
+    await page.click('label:has(#optVoice)');
+    const ok = await until(() => window.__mocap.voice.on && /動作中/.test(document.getElementById('voiceStatus').textContent), 20000);
+    const rec = await ev(() => { const v = window.__mocap.voice; return !!v.dest && v.dest.stream.getAudioTracks().length === 1; });
+    await page.click('label:has(#optVoice)');
+    const off = await until(() => !window.__mocap.voice.on);
+    return ok && rec && off;
+  });
   if (cam) {
     await check('カメラ映像から体が推定される', async () => { await page.click('#camBtn'); return until(() => performance.now() / 1000 - window.__mocap.seen.pose < 2, 120000); });
     await check('AIのファイルは1回ずつだけダウンロードされる（3つのAIで共有）', async () =>

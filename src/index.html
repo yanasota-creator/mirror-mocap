@@ -266,6 +266,35 @@
         <button type="button" class="btn" id="pipBtn">デスクトップに浮かべる（小窓）</button>
         <p class="hint">「デスクトップに浮かべる」は、ほかのアプリの上に常に表示される小窓にアバターを出します（Chrome / Edge）。OBS では「ウィンドウキャプチャ」でこの画面を取り込み、グリーンバックなら「クロマキー」フィルタで背景を消せます。配信モード中は Esc で戻ります。</p>
       </section>
+      <section class="sec" data-cat="stream">
+        <h2>ボイスチェンジャー</h2>
+        <label class="toggle"><span>ボイスチェンジャー<small>マイクの声を変えます（ボイチェン）。声はこのPCの中だけで処理し、どこにも送りません</small></span><input type="checkbox" id="optVoice"></label>
+        <p class="status" id="voiceStatus" aria-live="polite"></p>
+        <label for="optVoicePreset">声の種類</label>
+        <select id="optVoicePreset">
+          <option value="girl" selected>女の子風</option>
+          <option value="boy">男性風</option>
+          <option value="kid">子ども</option>
+          <option value="low">低い声（ボス）</option>
+          <option value="robot">ロボット</option>
+          <option value="phone">電話</option>
+          <option value="echo">エコー</option>
+          <option value="custom">高さだけ（下のスライダー）</option>
+        </select>
+        <div class="slider">
+          <div class="top"><label for="optVoicePitch">声の高さ（半音）</label><output id="voicePitchOut">+5</output></div>
+          <input type="range" id="optVoicePitch" min="-12" max="12" step="1" value="5">
+          <p class="hint">+12 で1オクターブ上、-12 で1オクターブ下。上げすぎると機械っぽくなります。</p>
+        </div>
+        <div class="slider">
+          <div class="top"><label for="optVoiceVol">音量</label><output id="voiceVolOut">100</output></div>
+          <input type="range" id="optVoiceVol" min="0" max="200" value="100">
+        </div>
+        <label class="toggle"><span>自分の声を聞く<small>必ずヘッドホンで。スピーカーだと音がループして「キーン」となります</small></span><input type="checkbox" id="optVoiceMonitor"></label>
+        <label for="voiceOut">送り先（Discord・VRChat で使うとき）</label>
+        <select id="voiceOut"><option value="">送らない</option></select>
+        <p class="hint" id="voiceOutNote">仮想オーディオケーブル（VB-CABLE など、無料）を入れて、ここで「CABLE Input」を選びます。Discord や VRChat のマイクを「CABLE Output」にすると、変えた声で話せます。OBS には「アプリケーション音声キャプチャ」でこのブラウザを取り込めます。</p>
+      </section>
       <section class="sec" data-cat="stream play">
         <h2>アクセサリー</h2>
         <div class="grid2">
@@ -317,7 +346,7 @@
           </select>
         </div>
         <label class="toggle"><span>3秒数えてから録画<small>押したあと、ポーズを取る時間を取ります（もう一度押すと取り消し）</small></span><input type="checkbox" id="optRecDelay"></label>
-        <p class="hint">停止するとファイルとして保存されます（MP4 で録れないブラウザでは WebM）。「マイクで口パク」がオンなら声も入ります。</p>
+        <p class="hint">停止するとファイルとして保存されます（MP4 で録れないブラウザでは WebM）。「マイクで口パク」かボイスチェンジャーがオンなら声も入ります（ボイスチェンジャーがオンなら変えた声）。</p>
         <div class="grid2">
           <label class="btn sm file">BGMを読み込む<input type="file" id="bgmFile" accept="audio/*"></label>
           <button type="button" class="btn sm" id="bgmPlay" disabled>BGM 再生</button>
@@ -420,6 +449,7 @@
 <!-- @include js/16-face-extras.js -->
 <!-- @include js/17-panel-nav.js -->
 <!-- @include js/18-scenes.js -->
+<!-- @include js/19-voice.js -->
 <!-- @include js/99-boot.js -->
 </script>
 <!-- If the libraries can't be loaded (offline, or cdn.jsdelivr.net blocked), the page would just sit there: say why instead -->

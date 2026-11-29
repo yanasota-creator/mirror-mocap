@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- What this page may load and talk to. Even if something slipped a script in, it could not send data anywhere else.
      tools/build.py fills in the fingerprints of the scripts written in this page (script-src). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tzh7ryX+RjukpTFidIaDUILEPFYE/jUL84Htwa7se/k=' 'sha256-dkxiO7upura4gATv+qlcWLhc6lk24mXr1QVecNc3WhY=' 'sha256-gl2Z/Yc86wxnD2c29z/WX7ATFPiwDXPzCt2LvLd1Ieo=' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data: https://raw.githubusercontent.com https://cdn.jsdelivr.net; media-src blob: mediastream:; connect-src https://cdn.jsdelivr.net https://storage.googleapis.com https://raw.githubusercontent.com ws://127.0.0.1:39541 blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tzh7ryX+RjukpTFidIaDUILEPFYE/jUL84Htwa7se/k=' 'sha256-9jyz2hjEltzj8pU267Rf3sGJVd0FmwVNHHiafdIj1Io=' 'sha256-gl2Z/Yc86wxnD2c29z/WX7ATFPiwDXPzCt2LvLd1Ieo=' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data: https://raw.githubusercontent.com https://cdn.jsdelivr.net; media-src blob: mediastream:; connect-src https://cdn.jsdelivr.net https://storage.googleapis.com https://raw.githubusercontent.com ws://127.0.0.1:39541 blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Mirror Mocap</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -498,6 +498,35 @@ body.stream .stage { height: 100%; min-height: 0; }
         <button type="button" class="btn" id="pipBtn">デスクトップに浮かべる（小窓）</button>
         <p class="hint">「デスクトップに浮かべる」は、ほかのアプリの上に常に表示される小窓にアバターを出します（Chrome / Edge）。OBS では「ウィンドウキャプチャ」でこの画面を取り込み、グリーンバックなら「クロマキー」フィルタで背景を消せます。配信モード中は Esc で戻ります。</p>
       </section>
+      <section class="sec" data-cat="stream">
+        <h2>ボイスチェンジャー</h2>
+        <label class="toggle"><span>ボイスチェンジャー<small>マイクの声を変えます（ボイチェン）。声はこのPCの中だけで処理し、どこにも送りません</small></span><input type="checkbox" id="optVoice"></label>
+        <p class="status" id="voiceStatus" aria-live="polite"></p>
+        <label for="optVoicePreset">声の種類</label>
+        <select id="optVoicePreset">
+          <option value="girl" selected>女の子風</option>
+          <option value="boy">男性風</option>
+          <option value="kid">子ども</option>
+          <option value="low">低い声（ボス）</option>
+          <option value="robot">ロボット</option>
+          <option value="phone">電話</option>
+          <option value="echo">エコー</option>
+          <option value="custom">高さだけ（下のスライダー）</option>
+        </select>
+        <div class="slider">
+          <div class="top"><label for="optVoicePitch">声の高さ（半音）</label><output id="voicePitchOut">+5</output></div>
+          <input type="range" id="optVoicePitch" min="-12" max="12" step="1" value="5">
+          <p class="hint">+12 で1オクターブ上、-12 で1オクターブ下。上げすぎると機械っぽくなります。</p>
+        </div>
+        <div class="slider">
+          <div class="top"><label for="optVoiceVol">音量</label><output id="voiceVolOut">100</output></div>
+          <input type="range" id="optVoiceVol" min="0" max="200" value="100">
+        </div>
+        <label class="toggle"><span>自分の声を聞く<small>必ずヘッドホンで。スピーカーだと音がループして「キーン」となります</small></span><input type="checkbox" id="optVoiceMonitor"></label>
+        <label for="voiceOut">送り先（Discord・VRChat で使うとき）</label>
+        <select id="voiceOut"><option value="">送らない</option></select>
+        <p class="hint" id="voiceOutNote">仮想オーディオケーブル（VB-CABLE など、無料）を入れて、ここで「CABLE Input」を選びます。Discord や VRChat のマイクを「CABLE Output」にすると、変えた声で話せます。OBS には「アプリケーション音声キャプチャ」でこのブラウザを取り込めます。</p>
+      </section>
       <section class="sec" data-cat="stream play">
         <h2>アクセサリー</h2>
         <div class="grid2">
@@ -549,7 +578,7 @@ body.stream .stage { height: 100%; min-height: 0; }
           </select>
         </div>
         <label class="toggle"><span>3秒数えてから録画<small>押したあと、ポーズを取る時間を取ります（もう一度押すと取り消し）</small></span><input type="checkbox" id="optRecDelay"></label>
-        <p class="hint">停止するとファイルとして保存されます（MP4 で録れないブラウザでは WebM）。「マイクで口パク」がオンなら声も入ります。</p>
+        <p class="hint">停止するとファイルとして保存されます（MP4 で録れないブラウザでは WebM）。「マイクで口パク」かボイスチェンジャーがオンなら声も入ります（ボイスチェンジャーがオンなら変えた声）。</p>
         <div class="grid2">
           <label class="btn sm file">BGMを読み込む<input type="file" id="bgmFile" accept="audio/*"></label>
           <button type="button" class="btn sm" id="bgmPlay" disabled>BGM 再生</button>
@@ -1996,7 +2025,7 @@ $('#optQuality').onchange = async () => {
 
 /* ---------------- Remembered settings (this browser only) ---------------- */
 const SETTINGS_KEY = 'mirror-mocap-settings';
-const SAVED_IDS = ['optQuality', 'optBody', 'optFace', 'optHands', 'optLegs', 'optMirror', 'optSmooth', 'optJiggle', 'optPreview', 'optPreviewLock', 'optBg', 'optMicGain', 'optGravity', 'optBridge', 'optLight', 'optAutoEyes', 'accEars', 'accCrown', 'accGlasses', 'accHalo', 'optGesture', 'optFx', 'optSway', 'motionFormat', 'optBubble', 'optChatVrc', 'optMove', 'optSaveVrm', 'optCalibDelay', 'recFormat', 'optRecDelay', 'optWeather', 'optFollow', 'optVmcIn', 'optClap', 'optShotAlpha', 'vrcParam', 'optJump', 'optSit', 'optChair', 'optDesk', 'optLaser', 'optGood', 'optIdleSway', 'optMouseGaze', 'optPoke', 'optSfx', 'optNeutral', 'optMouthGain', 'optBlinkGain', 'optBgmVol', 'optEmotion', 'optEmotionGain', 'optPerfectSync', 'optBlush', 'optNod', 'optMeter'];
+const SAVED_IDS = ['optQuality', 'optBody', 'optFace', 'optHands', 'optLegs', 'optMirror', 'optSmooth', 'optJiggle', 'optPreview', 'optPreviewLock', 'optBg', 'optMicGain', 'optGravity', 'optBridge', 'optLight', 'optAutoEyes', 'accEars', 'accCrown', 'accGlasses', 'accHalo', 'optGesture', 'optFx', 'optSway', 'motionFormat', 'optBubble', 'optChatVrc', 'optMove', 'optSaveVrm', 'optCalibDelay', 'recFormat', 'optRecDelay', 'optWeather', 'optFollow', 'optVmcIn', 'optClap', 'optShotAlpha', 'vrcParam', 'optJump', 'optSit', 'optChair', 'optDesk', 'optLaser', 'optGood', 'optIdleSway', 'optMouseGaze', 'optPoke', 'optSfx', 'optNeutral', 'optMouthGain', 'optBlinkGain', 'optBgmVol', 'optEmotion', 'optEmotionGain', 'optPerfectSync', 'optBlush', 'optNod', 'optMeter', 'optVoicePreset', 'optVoicePitch', 'optVoiceVol', 'optVoiceMonitor'];
 function loadSettings() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch {}
@@ -3355,10 +3384,11 @@ $('#bgmPlay').onclick = () => {
 $('#optBgmVol').oninput = () => { $('#bgmVolOut').textContent = $('#optBgmVol').value; if (bgm.gain) bgm.gain.gain.value = +$('#optBgmVol').value / 100; };
 // one audio track for the recorder: the BGM bus plus the microphone (the mic is not played back to the speakers)
 function recordingAudio() {
-  const micTrack = mic.stream?.getAudioTracks()[0];
+  const voiceStream = recordingVoiceStream(); // the changed voice when the voice changer is on
+  const micTrack = voiceStream?.getAudioTracks()[0];
   if (!bgm.el) return micTrack ?? null;
   const ctx = bgmGraph();
-  if (mic.stream && bgm.micFor !== mic.stream) { bgm.micSrc?.disconnect(); bgm.micSrc = ctx.createMediaStreamSource(mic.stream); bgm.micSrc.connect(bgm.dest); bgm.micFor = mic.stream; }
+  if (voiceStream && bgm.micFor !== voiceStream) { bgm.micSrc?.disconnect(); bgm.micSrc = ctx.createMediaStreamSource(voiceStream); bgm.micSrc.connect(bgm.dest); bgm.micFor = voiceStream; }
   return bgm.dest.stream.getAudioTracks()[0];
 }
 
@@ -3996,8 +4026,158 @@ function applyScene(sc) {
 $('#sceneSave').onclick = saveScene;
 $('#sceneName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveScene(); } });
 renderScenes();
+/* ================================================================
+   Voice changer: pitch, a few voice types, hear yourself, send to a virtual audio cable, into recordings
+   Everything runs on this PC (Web Audio); the voice is not sent anywhere.
+   ================================================================ */
+// Pitch shifting in an AudioWorklet: the voice is written into a ring buffer and read back by two taps whose delay
+// slides at (1 - ratio) samples per sample; the taps are half a window apart and cross-faded (equal power),
+// so each one fades out just as it jumps. About one window (45 ms) of delay.
+const VOICE_WORKLET = `
+class PitchShifter extends AudioWorkletProcessor {
+  static get parameterDescriptors() { return [{ name: 'ratio', defaultValue: 1, minValue: 0.25, maxValue: 4 }, { name: 'ring', defaultValue: 0, minValue: 0, maxValue: 400 }]; }
+  constructor() {
+    super();
+    this.N = 16384; this.buf = new Float32Array(this.N); this.w = 0;
+    this.W = Math.round(sampleRate * 0.045); this.phase = 0; this.t = 0;
+  }
+  read(d) {
+    let p = this.w - 1 - d; p -= Math.floor(p / this.N) * this.N;
+    const i = Math.floor(p), f = p - i, a = this.buf[i], b = this.buf[(i + 1) % this.N];
+    return a + (b - a) * f;
+  }
+  process(inputs, outputs, params) {
+    const inp = inputs[0], out = outputs[0][0];
+    if (!out) return true;
+    const ratio = params.ratio[0], ring = params.ring[0], W = this.W, step = (1 - ratio) / W;
+    for (let n = 0; n < out.length; n++) {
+      let x = 0;
+      for (let c = 0; c < inp.length; c++) x += inp[c][n];
+      if (inp.length) x /= inp.length;
+      this.buf[this.w] = x; this.w = (this.w + 1) % this.N;
+      let y = x;
+      if (Math.abs(ratio - 1) > 1e-3) {
+        this.phase += step; this.phase -= Math.floor(this.phase);
+        const p2 = (this.phase + 0.5) % 1;
+        y = this.read(this.phase * W) * Math.sin(Math.PI * this.phase) + this.read(p2 * W) * Math.sin(Math.PI * p2);
+      }
+      if (ring > 0) { y *= Math.sin(2 * Math.PI * ring * this.t / sampleRate) * 1.6; this.t = (this.t + 1) % (sampleRate * 10); }
+      out[n] = y;
+    }
+    for (let c = 1; c < outputs[0].length; c++) outputs[0][c].set(out);
+    return true;
+  }
+}
+registerProcessor('pitch-shifter', PitchShifter);
+`;
+// pitch: semitones; eq: a shelf that brightens or deepens; band: telephone; ring: robot (Hz); echo: delay (s)
+const VOICE_PRESETS = {
+  girl: { label: '女の子風', pitch: 5, eq: ['highshelf', 3000, 4] },
+  boy: { label: '男性風', pitch: -4, eq: ['lowshelf', 250, 4] },
+  kid: { label: '子ども', pitch: 8, eq: ['highshelf', 4000, 3] },
+  low: { label: '低い声（ボス）', pitch: -8, eq: ['lowshelf', 150, 5] },
+  robot: { label: 'ロボット', pitch: 0, ring: 70 },
+  phone: { label: '電話', pitch: 0, band: true },
+  echo: { label: 'エコー', pitch: 0, echo: 0.22 },
+  custom: { label: '高さだけ（下のスライダー）' },
+};
+const voice = { on: false, ctx: null, stream: null, ownStream: false, src: null, node: null, eq: null, hp: null, lp: null,
+  delay: null, fb: null, wet: null, vol: null, monitor: null, dest: null, sendEl: null, ready: null };
+
+function voiceStatus(text, cls = '') { const el = $('#voiceStatus'); el.textContent = text; el.className = 'status ' + cls; }
+async function startVoice() {
+  if (voice.on) return true;
+  try {
+    // the lip-sync microphone is shared when it is on; otherwise the voice changer asks for its own
+    if (mic.stream) { voice.stream = mic.stream; voice.ownStream = false; }
+    else { voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); voice.ownStream = true; }
+    const ctx = voice.ctx = new AudioContext({ latencyHint: 'interactive' });
+    const url = URL.createObjectURL(new Blob([VOICE_WORKLET], { type: 'text/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    URL.revokeObjectURL(url);
+    voice.src = ctx.createMediaStreamSource(voice.stream);
+    voice.node = new AudioWorkletNode(ctx, 'pitch-shifter', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    voice.eq = ctx.createBiquadFilter(); voice.hp = ctx.createBiquadFilter(); voice.lp = ctx.createBiquadFilter();
+    voice.hp.type = 'highpass'; voice.lp.type = 'lowpass';
+    voice.delay = ctx.createDelay(1); voice.fb = ctx.createGain(); voice.wet = ctx.createGain();
+    voice.vol = ctx.createGain(); voice.monitor = ctx.createGain(); voice.dest = ctx.createMediaStreamDestination();
+    // mic -> pitch -> tone -> band -> (dry + echo) -> volume -> recordings / cable, and to your headphones if asked
+    voice.src.connect(voice.node).connect(voice.eq).connect(voice.hp).connect(voice.lp);
+    voice.lp.connect(voice.vol);
+    voice.lp.connect(voice.delay); voice.delay.connect(voice.fb).connect(voice.delay); voice.delay.connect(voice.wet).connect(voice.vol);
+    voice.vol.connect(voice.dest); voice.vol.connect(voice.monitor).connect(ctx.destination);
+    voice.on = true;
+    applyVoice(); applyVoiceOut();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const ms = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000 + 45);
+    voiceStatus(`動作中（声の遅れ 約${ms}ms）。変えた声は録画にも入ります`, 'ok');
+    listVoiceOutputs();
+    return true;
+  } catch (e) {
+    console.error(e); stopVoice(); $('#optVoice').checked = false;
+    toast('ボイスチェンジャーを使えませんでした', e?.name === 'NotAllowedError' ? 'ブラウザのマイクの許可を確認してください。' : 'このブラウザでは使えない可能性があります（Chrome / Edge を使ってください）。');
+    return false;
+  }
+}
+function stopVoice() {
+  voice.sendEl?.pause(); voice.sendEl = null;
+  if (voice.ownStream) voice.stream?.getTracks().forEach(t => t.stop());
+  voice.ctx?.close();
+  Object.assign(voice, { on: false, ctx: null, stream: null, node: null, dest: null });
+  voiceStatus('');
+}
+function applyVoice() {
+  $('#voicePitchOut').textContent = (+$('#optVoicePitch').value > 0 ? '+' : '') + $('#optVoicePitch').value;
+  $('#voiceVolOut').textContent = $('#optVoiceVol').value;
+  if (!voice.on) return;
+  const p = VOICE_PRESETS[$('#optVoicePreset').value] ?? VOICE_PRESETS.custom, t = voice.ctx.currentTime;
+  voice.node.parameters.get('ratio').setValueAtTime(Math.pow(2, +$('#optVoicePitch').value / 12), t);
+  voice.node.parameters.get('ring').setValueAtTime(p.ring ?? 0, t);
+  const [type, f, gain] = p.eq ?? ['peaking', 1000, 0];
+  voice.eq.type = type; voice.eq.frequency.value = f; voice.eq.gain.value = gain;
+  voice.hp.frequency.value = p.band ? 400 : 20; voice.lp.frequency.value = p.band ? 3000 : 20000;
+  voice.delay.delayTime.value = p.echo ?? 0.2; voice.fb.gain.value = p.echo ? 0.35 : 0; voice.wet.gain.value = p.echo ? 0.6 : 0;
+  voice.vol.gain.value = +$('#optVoiceVol').value / 100;
+  voice.monitor.gain.value = $('#optVoiceMonitor').checked ? 1 : 0;
+}
+// a second output (e.g. a virtual audio cable), so Discord / VRChat can take the changed voice as their microphone
+async function listVoiceOutputs() {
+  const sel = $('#voiceOut'), keep = sel.value;
+  if (!('setSinkId' in HTMLMediaElement.prototype)) { sel.disabled = true; $('#voiceOutNote').textContent = 'このブラウザは送り先を選べません（Chrome / Edge なら選べます）'; return; }
+  const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default');
+  sel.textContent = '';
+  sel.append(new Option('送らない', ''));
+  for (const d of outs) sel.append(new Option(d.label || 'スピーカー', d.deviceId));
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : '';
+}
+async function applyVoiceOut() {
+  voice.sendEl?.pause(); voice.sendEl = null;
+  const id = $('#voiceOut').value;
+  if (!voice.on || !id) return;
+  try {
+    const el = new Audio(); el.srcObject = voice.dest.stream;
+    await el.setSinkId(id); await el.play();
+    voice.sendEl = el;
+  } catch (e) { console.error(e); toast('送り先に出せませんでした', '選んだ機器が使えるか確かめてください。'); }
+}
+// the voice that goes into recordings: changed when the voice changer is on, the microphone as it is otherwise
+function recordingVoiceStream() { return voice.on ? voice.dest.stream : mic.stream; }
+
+$('#optVoice').onchange = async () => { if ($('#optVoice').checked) await startVoice(); else stopVoice(); };
+$('#optVoicePreset').onchange = () => {
+  const p = VOICE_PRESETS[$('#optVoicePreset').value];
+  if (p && p.pitch != null) $('#optVoicePitch').value = p.pitch;
+  applyVoice();
+};
+$('#optVoicePitch').oninput = applyVoice;
+$('#optVoiceVol').oninput = applyVoice;
+$('#optVoiceMonitor').onchange = applyVoice;
+$('#voiceOut').onchange = applyVoiceOut;
+$('#voiceOut').onfocus = () => { if (voice.on) listVoiceOutputs(); }; // a cable installed meanwhile shows up
+applyVoice();
 /* ---------------- Boot ---------------- */
 const savedModel = loadSettings();
+applyVoice(); // the numbers next to the sliders, after the saved settings are back
 applyRenderQuality();
 setAvatar(buildMannequin());
 if (String(savedModel).startsWith('own:')) {
@@ -4021,7 +4201,7 @@ window.__mocap = { get avatar() { return avatar; }, get running() { return runni
     put(33, -32, -24); put(263, 32, -24); put(10, 0, -72); put(152, 0, 72);
     solveFace(lms, Object.entries(scores).map(([categoryName, score]) => ({ categoryName, score })), t, 1, 640, 480); seen.face = t;
   },
-  perfectSyncMap, ARKIT, Raycaster: THREE.Raycaster, blush, nod, swings, stepNod, setExprLock, get exprLocked() { return exprLocked; }, get blend() { return lastBlend; },
+  perfectSyncMap, ARKIT, Raycaster: THREE.Raycaster, blush, nod, swings, stepNod, voice, VOICE_PRESETS, VOICE_WORKLET, setExprLock, get exprLocked() { return exprLocked; }, get blend() { return lastBlend; },
   testOcclusion(lms, hands, aspect) { const keep = [latest.hands, latest.body]; latest.hands = { landmarks: hands }; latest.body = null; const r = faceOcclusion(lms, aspect); [latest.hands, latest.body] = keep; return r; } };
 </script>
 <!-- If the libraries can't be loaded (offline, or cdn.jsdelivr.net blocked), the page would just sit there: say why instead -->
