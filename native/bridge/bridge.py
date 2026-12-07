@@ -9,6 +9,9 @@ which forwards it as OSC packets. Standard library only (no pip install needed).
     python bridge.py --vmc 192.168.1.20:39539   # VMC receiver on another PC
     python bridge.py --vmc-in 39542             # also take motion FROM a VMC sender (mocopi, iPhone face apps ...)
 
+Face tracking for VRChat: avatars with VRCFaceTracking parameters ("FT/v2/JawOpen" ...) get the face AI's expressions.
+The bridge listens on port 9001 for VRChat's "/avatar/change" and reads that avatar's OSC config to send only what it has.
+
 Only pages from the allowed origins may connect (the public web version and pages on this PC),
 so other websites cannot drive your avatar or write to your VRChat chatbox.
 A page opened as a file (file://) has no origin of its own ("null", which any website can also produce
@@ -80,6 +83,8 @@ def osc_message(address: str, *args) -> bytes:
             tags += "f"; data += struct.pack(">f", a)
         elif isinstance(a, str):
             tags += "s"; data += _pad(a.encode("utf-8"))
+        elif isinstance(a, (bytes, bytearray)):
+            tags += "b"; data += struct.pack(">i", len(a)) + _pad(bytes(a))
         else:
             raise TypeError(type(a))
     return _pad(address.encode()) + _pad(tags.encode()) + data
@@ -161,6 +166,309 @@ def vrchat_packets(frame: dict):
     return out
 
 
+# --------------------------------------------------------------------------- VRChat face tracking
+# Avatars made for VRCFaceTracking (VRCFT) have parameters such as "FT/v2/JawOpen" ("Unified Expressions v2").
+# The page sends the face AI's 52 ARKit scores (Left/Right already meaning the avatar's left/right);
+# they are turned into the Unified names here, with the same formulas VRCFT itself uses for the combined ones.
+# Only the parameters the current avatar really has are sent (read from the OSC config file VRChat writes),
+# including VRCFT's "binary" parameters (a value split over a few bools: JawOpen1, JawOpen2, JawOpen4 ...).
+
+SIDES_LR = ("Left", "Right")
+
+
+def unified_shapes(a: dict) -> dict:
+    """ARKit scores -> Unified Expressions base shapes (only those a webcam face AI can give)."""
+    def g(k):
+        v = a.get(k, 0.0)
+        return max(0.0, min(1.0, float(v))) if isinstance(v, (int, float)) and math.isfinite(v) else 0.0
+    u = {"JawOpen": g("jawOpen"), "JawForward": g("jawForward"), "MouthClosed": g("mouthClose"),
+         "MouthRaiserUpper": g("mouthShrugUpper"), "MouthRaiserLower": g("mouthShrugLower"), "TongueOut": g("tongueOut")}
+    for s in SIDES_LR:
+        u.update({
+            f"EyeSquint{s}": g(f"eyeSquint{s}"), f"EyeWide{s}": g(f"eyeWide{s}"),
+            f"BrowLowerer{s}": g(f"browDown{s}"), f"BrowPinch{s}": g(f"browDown{s}"),
+            f"BrowInnerUp{s}": g("browInnerUp"), f"BrowOuterUp{s}": g(f"browOuterUp{s}"),
+            f"CheekSquint{s}": g(f"cheekSquint{s}"), f"CheekPuff{s}": g("cheekPuff"), f"NoseSneer{s}": g(f"noseSneer{s}"),
+            f"Jaw{s}": g(f"jaw{s}"),
+            f"MouthUpperUp{s}": g(f"mouthUpperUp{s}"), f"MouthLowerDown{s}": g(f"mouthLowerDown{s}"),
+            f"MouthUpper{s}": g(f"mouth{s}"), f"MouthLower{s}": g(f"mouth{s}"),  # mouthLeft moves both lips to the left
+            f"MouthCornerPull{s}": g(f"mouthSmile{s}"), f"MouthCornerSlant{s}": g(f"mouthSmile{s}"),
+            f"MouthFrown{s}": g(f"mouthFrown{s}"), f"MouthStretch{s}": g(f"mouthStretch{s}"),
+            f"MouthDimple{s}": g(f"mouthDimple{s}"), f"MouthPress{s}": g(f"mouthPress{s}"),
+        })
+        for p in ("Upper", "Lower"):
+            u[f"LipSuck{p}{s}"] = g(f"mouthRoll{p}")
+            u[f"LipFunnel{p}{s}"] = g("mouthFunnel")
+            u[f"LipPucker{p}{s}"] = g("mouthPucker")
+    return u, g
+
+
+def eye_state(g):
+    """-> gaze {side: (x, y)} in -1..1 (x to the right, y up), openness {side: 0..1} (1 = open)."""
+    gaze = {"Left": (g("eyeLookInLeft") - g("eyeLookOutLeft"), g("eyeLookUpLeft") - g("eyeLookDownLeft")),
+            "Right": (g("eyeLookOutRight") - g("eyeLookInRight"), g("eyeLookUpRight") - g("eyeLookDownRight"))}
+    return gaze, {s: 1.0 - g(f"eyeBlink{s}") for s in SIDES_LR}
+
+
+# VRChat's own face tracking ("/tracking/face/v1", for avatars set up with it): one blob of 102 bytes,
+# 14 for the eyes and then every Unified Expressions shape in this order, each 0..255 (as VRCFaceTracking sends it).
+UNIFIED_ORDER = (
+    "EyeSquintRight EyeSquintLeft EyeWideRight EyeWideLeft BrowPinchRight BrowPinchLeft BrowLowererRight BrowLowererLeft "
+    "BrowInnerUpRight BrowInnerUpLeft BrowOuterUpRight BrowOuterUpLeft NasalDilationRight NasalDilationLeft "
+    "NasalConstrictRight NasalConstrictLeft CheekSquintRight CheekSquintLeft CheekPuffRight CheekPuffLeft CheekSuckRight "
+    "CheekSuckLeft JawOpen JawRight JawLeft JawForward JawBackward JawClench JawMandibleRaise MouthClosed LipSuckUpperRight "
+    "LipSuckUpperLeft LipSuckLowerRight LipSuckLowerLeft LipSuckCornerRight LipSuckCornerLeft LipFunnelUpperRight "
+    "LipFunnelUpperLeft LipFunnelLowerRight LipFunnelLowerLeft LipPuckerUpperRight LipPuckerUpperLeft LipPuckerLowerRight "
+    "LipPuckerLowerLeft MouthUpperUpRight MouthUpperUpLeft MouthUpperDeepenRight MouthUpperDeepenLeft NoseSneerRight "
+    "NoseSneerLeft MouthLowerDownRight MouthLowerDownLeft MouthUpperRight MouthUpperLeft MouthLowerRight MouthLowerLeft "
+    "MouthCornerPullRight MouthCornerPullLeft MouthCornerSlantRight MouthCornerSlantLeft MouthFrownRight MouthFrownLeft "
+    "MouthStretchRight MouthStretchLeft MouthDimpleRight MouthDimpleLeft MouthRaiserUpper MouthRaiserLower MouthPressRight "
+    "MouthPressLeft MouthTightenerRight MouthTightenerLeft TongueOut TongueUp TongueDown TongueRight TongueLeft TongueRoll "
+    "TongueBendDown TongueCurlUp TongueSquish TongueFlat TongueTwistRight TongueTwistLeft SoftPalateClose ThroatSwallow "
+    "NeckFlexRight NeckFlexLeft").split()
+NATIVE_FACE_LEN = 14 + len(UNIFIED_ORDER)  # 102
+
+
+def native_face_blob(a: dict) -> bytes:
+    u, g = unified_shapes(a)
+    gaze, opn = eye_state(g)
+    b = lambda v: int(max(0.0, min(1.0, v)) * 255)  # noqa: E731
+    (rx, ry), (lx, ly) = gaze["Right"], gaze["Left"]
+    eyes = [b(rx), b(-rx), b(ry), b(-ry), b(-lx), b(lx), b(ly), b(-ly), b(1 - opn["Right"]), b(1 - opn["Left"]), 0, 0, 0, 0]
+    return bytes(eyes + [b(u.get(k, 0.0)) for k in UNIFIED_ORDER])
+
+
+def ft_params(a: dict) -> dict:
+    """ARKit scores -> {"v2/Name": value} for every VRCFT v2 parameter this tracker can fill."""
+    u, g = unified_shapes(a)
+    U = lambda k: u.get(k, 0.0)  # noqa: E731
+    avg = lambda *ks: sum(U(k) for k in ks) / len(ks)  # noqa: E731
+    p = {k: v for k, v in u.items()}
+    # simple shapes (VRCFT's UnifiedSimplifier)
+    for s in SIDES_LR:
+        p[f"BrowUp{s}"] = U(f"BrowOuterUp{s}") * .6 + U(f"BrowInnerUp{s}") * .4
+        p[f"BrowDown{s}"] = U(f"BrowLowerer{s}") * .75 + U(f"BrowPinch{s}") * .25
+        p[f"MouthSmile{s}"] = U(f"MouthCornerPull{s}") * .8 + U(f"MouthCornerSlant{s}") * .2
+        p[f"MouthSad{s}"] = max(U(f"MouthFrown{s}"), U(f"MouthStretch{s}"))
+    gaze, opn = eye_state(g)
+    for s in SIDES_LR:
+        p[f"Eye{s}X"], p[f"Eye{s}Y"] = gaze[s]
+        p[f"EyeOpen{s}"], p[f"EyeClosed{s}"] = opn[s], 1 - opn[s]
+        p[f"EyeLid{s}"] = opn[s] * .75 + U(f"EyeWide{s}") * .25
+        p[f"BrowExpression{s}"] = min(1, U(f"BrowInnerUp{s}") * .5 + U(f"BrowOuterUp{s}") * .5) - p[f"BrowDown{s}"]
+        p[f"CheekPuffSuck{s}"] = U(f"CheekPuff{s}")
+        p[f"LipPucker{s}"] = avg(f"LipPuckerUpper{s}", f"LipPuckerLower{s}")
+        p[f"MouthTightenerStretch{s}"] = -U(f"MouthStretch{s}")
+        p[f"MouthCornerY{s}"] = U(f"MouthCornerSlant{s}") - U(f"MouthFrown{s}")
+        p[f"SmileFrown{s}"] = p[f"MouthSmile{s}"] - U(f"MouthFrown{s}")
+        p[f"SmileSad{s}"] = p[f"MouthSmile{s}"] - p[f"MouthSad{s}"]
+        for q in ("Upper", "Lower"):
+            p[f"LipSuckFunnel{q}{s}"] = U(f"LipSuck{q}{s}") - U(f"LipFunnel{q}{s}")
+    p["EyeX"], p["EyeY"] = (gaze["Left"][0] + gaze["Right"][0]) / 2, (gaze["Left"][1] + gaze["Right"][1]) / 2
+    p["EyeOpen"] = (opn["Left"] + opn["Right"]) / 2
+    p["EyeClosed"] = 1 - p["EyeOpen"]
+    p["EyeWide"] = max(U("EyeWideLeft"), U("EyeWideRight"))
+    p["EyeLid"] = p["EyeOpen"] * .75 + avg("EyeWideLeft", "EyeWideRight") * .25
+    p["EyeSquint"] = p["EyesSquint"] = max(U("EyeSquintLeft"), U("EyeSquintRight"))
+    p["BrowUp"] = (p["BrowUpLeft"] + p["BrowUpRight"]) / 2
+    p["BrowDown"] = (p["BrowDownLeft"] + p["BrowDownRight"]) / 2
+    p["BrowInnerUp"] = avg("BrowInnerUpLeft", "BrowInnerUpRight")
+    p["BrowOuterUp"] = avg("BrowOuterUpLeft", "BrowOuterUpRight")
+    p["BrowExpression"] = (p["BrowExpressionLeft"] + p["BrowExpressionRight"]) / 2
+    p["JawX"] = U("JawRight") - U("JawLeft")
+    p["JawZ"] = U("JawForward")
+    p["CheekSquint"] = avg("CheekSquintLeft", "CheekSquintRight")
+    p["CheekPuffSuck"] = avg("CheekPuffLeft", "CheekPuffRight")
+    p["CheekSuck"] = 0.0
+    p["MouthUpperX"] = U("MouthUpperRight") - U("MouthUpperLeft")
+    p["MouthLowerX"] = U("MouthLowerRight") - U("MouthLowerLeft")
+    p["MouthX"] = (p["MouthUpperX"] + p["MouthLowerX"]) / 2
+    for kind in ("Suck", "Funnel", "Pucker"):
+        for q in ("Upper", "Lower"):
+            p[f"Lip{kind}{q}"] = avg(f"Lip{kind}{q}Left", f"Lip{kind}{q}Right")
+        p[f"Lip{kind}"] = (p[f"Lip{kind}Upper"] + p[f"Lip{kind}Lower"]) / 2
+    p["LipSuckFunnelUpper"] = p["LipSuckUpper"] - p["LipFunnelUpper"]
+    p["LipSuckFunnelLower"] = p["LipSuckLower"] - p["LipFunnelLower"]
+    p["MouthUpperUp"] = avg("MouthUpperUpLeft", "MouthUpperUpRight")
+    p["MouthLowerDown"] = avg("MouthLowerDownLeft", "MouthLowerDownRight")
+    p["MouthOpen"] = (p["MouthUpperUp"] + p["MouthLowerDown"]) / 2
+    for k in ("MouthStretch", "MouthPress", "MouthDimple", "NoseSneer"):
+        p[k] = avg(k + "Left", k + "Right")
+    p["MouthTightener"] = 0.0
+    p["MouthTightenerStretch"] = -p["MouthStretch"]
+    p["MouthCornerY"] = (p["MouthCornerYLeft"] + p["MouthCornerYRight"]) / 2
+    p["SmileFrown"] = (p["SmileFrownLeft"] + p["SmileFrownRight"]) / 2
+    p["SmileSad"] = (p["SmileSadLeft"] + p["SmileSadRight"]) / 2
+    return {"v2/" + k: max(-1.0, min(1.0, v)) for k, v in p.items()}
+
+
+FT_KEYS = tuple(ft_params({}))
+FT_ACTIVE = ("EyeTrackingActive", "ExpressionTrackingActive", "LipTrackingActive")  # avatars switch face tracking on with these
+FT_FALLBACK_PREFIXES = ("FT/", "")  # used while the avatar is unknown: the two usual places ("FT/v2/JawOpen", "v2/JawOpen")
+
+
+def _ft_suffix_ok(name: str, key: str) -> bool:
+    """VRCFT's rule: the parameter is the key itself, or ends with "/key" (any folder in front, but not another "vN/")."""
+    if name == key:
+        return True
+    return name.endswith("/" + key) and not re.search(r"v\d+$", name[: -len(key) - 1])
+
+
+def ft_plan(params) -> list:
+    """params: [(name, type)] from the avatar's OSC config ("Float" / "Bool" / "Int").
+    -> [(kind, name, key, extra)] saying what to send to each parameter of this avatar that face tracking drives."""
+    plan, bits = [], {}
+    for name, typ in params:
+        if typ == "Float":
+            for key in FT_KEYS:
+                if _ft_suffix_ok(name, key):
+                    plan.append(("float", name, key, None)); break
+        elif typ == "Bool":
+            if any(_ft_suffix_ok(name, k) for k in FT_ACTIVE):
+                plan.append(("active", name, None, None)); continue
+            for key in FT_KEYS:
+                if _ft_suffix_ok(name, key):
+                    plan.append(("below", name, key, None)); break  # VRCFT: a bool of the same name means "value < 0.5"
+                if _ft_suffix_ok(name, key + "Negative"):
+                    plan.append(("negative", name, key, None)); break
+                m = re.search(r"(\d+)$", name)
+                if m and _ft_suffix_ok(name[: m.start()], key):
+                    n = int(m.group(1))
+                    if n >= 1 and n & (n - 1) == 0:  # 1, 2, 4, 8 ...: one bit each
+                        bits.setdefault(key, []).append((name, n.bit_length() - 1))
+                    break
+    for key, lst in bits.items():
+        top = 2 ** len(lst)
+        has_neg = any(k == "negative" and kk == key for k, _, kk, _ in plan)
+        for name, step in lst:
+            plan.append(("bit", name, key, (step, top, has_neg)))
+    return plan
+
+
+def ft_fallback_plan() -> list:
+    return ft_plan([(pre + k, "Float") for pre in FT_FALLBACK_PREFIXES for k in FT_KEYS]
+                   + [(pre + k, "Bool") for pre in FT_FALLBACK_PREFIXES for k in FT_ACTIVE])
+
+
+def ft_value(kind, key, extra, vals: dict, active: bool):
+    if kind == "active":
+        return active
+    v = vals.get(key, 0.0)
+    if kind == "float":
+        return v
+    if kind == "below":
+        return v < 0.5
+    if kind == "negative":
+        return v < 0
+    step, top, has_neg = extra
+    if v < 0 and not has_neg:
+        return False
+    v = abs(v)
+    return True if v > 0.99999 else ((int(v * top) >> step) & 1) == 1
+
+
+def find_vrchat_osc_dir():
+    """Where VRChat keeps the OSC config of each avatar (Windows; Linux through Steam's Proton)."""
+    import os
+    cands = []
+    if os.environ.get("LOCALAPPDATA"):
+        cands.append(Path(os.environ["LOCALAPPDATA"]).parent / "LocalLow" / "VRChat" / "VRChat" / "OSC")
+    home = Path.home()
+    for steam in (home / ".steam" / "steam", home / ".local" / "share" / "Steam"):
+        cands.append(steam / "steamapps" / "compatdata" / "438100" / "pfx" / "drive_c" / "users" / "steamuser"
+                     / "AppData" / "LocalLow" / "VRChat" / "VRChat" / "OSC")
+    return next((c for c in cands if c.is_dir()), None)
+
+
+def load_avatar_config(osc_dir, avatar_id: str):
+    """-> (avatar name, [(parameter name, type)], uses VRChat's own face tracking) from VRChat's OSC folder, or None."""
+    if not osc_dir or not avatar_id:
+        return None
+    osc_dir = Path(osc_dir)
+    files = []
+    if re.fullmatch(r"[A-Za-z0-9_\-]{1,80}", avatar_id):  # usually the file is named after the avatar (avtr_....json)
+        files += sorted(osc_dir.glob(f"*/Avatars/{avatar_id}.json"))
+    files += sorted(osc_dir.glob("*/Avatars/*.json"))
+    for f in files:
+        try:
+            if f.stat().st_size > 4 << 20:
+                continue
+            cfg = json.loads(f.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(cfg, dict) or cfg.get("id") != avatar_id:
+            continue
+        params = []
+        for p in cfg.get("parameters") or []:
+            inp = p.get("input") if isinstance(p, dict) else None
+            if isinstance(inp, dict) and isinstance(inp.get("address"), str) and inp["address"].startswith("/avatar/parameters/"):
+                params.append((inp["address"][len("/avatar/parameters/"):], str(inp.get("type", ""))))
+        return str(cfg.get("name") or avatar_id)[:64], params, cfg.get("fullFaceTracking") is True
+    return None
+
+
+class FaceTracking:
+    """Turns the page's face scores into VRChat avatar parameters, sending only what changed (and everything once a second)."""
+
+    def __init__(self, osc_dir=None):
+        self.osc_dir = osc_dir
+        self.avatar_name, self.plan, self.known, self.native = None, ft_fallback_plan(), False, True
+        self.last, self.full_at, self.active = {}, 0.0, False
+
+    def set_avatar(self, avatar_id: str) -> dict:
+        cfg = load_avatar_config(self.osc_dir, avatar_id)
+        self.last = {}
+        if cfg is None:  # no config file to read (e.g. VRChat on another PC): keep sending both ways, to the usual names
+            self.avatar_name, self.plan, self.known, self.native = None, ft_fallback_plan(), False, True
+            return {"type": "vrcft", "mode": "guess"}
+        self.avatar_name, params, self.native = cfg
+        # like VRCFaceTracking: an avatar using VRChat's own face tracking gets only that
+        self.plan, self.known = ([] if self.native else ft_plan(params)), True
+        n = len({name for _, name, _, _ in self.plan})
+        return {"type": "vrcft", "mode": "native" if self.native else "avatar", "avatar": self.avatar_name, "count": n}
+
+    def packets(self, face, now: float) -> list:
+        active = isinstance(face, dict) and bool(face)
+        if not active and not self.active:
+            return []  # nothing to say: no face now, and "off" was already sent
+        vals = ft_params(face) if active else {}
+        full = now - self.full_at >= 1.0
+        if full:
+            self.full_at = now
+        msgs = []
+        for kind, name, key, extra in self.plan:
+            if not active and kind != "active":
+                continue  # face lost: only switch tracking off, so the avatar goes back to its own face
+            v = ft_value(kind, key, extra, vals, active)
+            old = self.last.get(name)
+            if full or old is None or (v != old if isinstance(v, bool) else abs(v - old) > 0.003):
+                self.last[name] = v
+                msgs.append(osc_message("/avatar/parameters/" + name, v if isinstance(v, bool) else round(float(v), 4)))
+        self.active = active
+        out = [osc_bundle(msgs[i:i + 24]) for i in range(0, len(msgs), 24)]
+        if active and self.native:
+            out.append(osc_message("/tracking/face/v1", native_face_blob(face)))
+        return out
+
+
+class VRChatIn(asyncio.DatagramProtocol):
+    """Listens to what VRChat sends back (port 9001) for one thing: which avatar you are wearing now."""
+
+    def __init__(self, bridge):
+        self.bridge = bridge
+
+    def datagram_received(self, data, addr):
+        if b"/avatar/change" not in data:
+            return  # VRChat sends every parameter change here; skip those without decoding
+        try:
+            msgs = osc_parse(data)
+        except (ValueError, struct.error, IndexError, RecursionError):
+            return
+        for a, args in msgs:
+            if a == "/avatar/change" and args and isinstance(args[0], str) and len(args[0]) <= 200:
+                self.bridge.avatar_changed(args[0])
+
+
 # --------------------------------------------------------------------------- OSC decoding (VMC input)
 
 def _read_str(b: bytes, i: int):
@@ -192,6 +500,11 @@ def osc_parse(b: bytes, depth: int = 0):
         elif t == "T": args.append(True)
         elif t == "F": args.append(False)
         elif t == "d": args.append(struct.unpack(">d", b[i:i + 8])[0]); i += 8
+        elif t == "b":
+            n = struct.unpack(">i", b[i:i + 4])[0]
+            if n < 0 or i + 4 + n > len(b):
+                raise ValueError("bad blob size")
+            args.append(b[i + 4:i + 4 + n]); i += 4 + ((n + 3) & ~3)
         else: break  # unknown type: stop reading this message
     return [(addr, args)]
 
@@ -249,6 +562,22 @@ class Bridge:
         self.vmc_in_frames = 0
         self.code = getattr(args, "code", None) or load_code()
         self.bad_codes = deque()  # times of wrong codes: after 5 in a minute, file pages are refused for a while
+        osc_dir = getattr(args, "vrchat_osc_dir", None)
+        self.face = FaceTracking(Path(osc_dir) if osc_dir else find_vrchat_osc_dir())
+        self.face_info = {"type": "vrcft", "mode": "guess"}
+
+    def avatar_changed(self, avatar_id: str):
+        """VRChat said you changed avatars: read which face tracking parameters the new one has."""
+        self.face_info = self.face.set_avatar(avatar_id)
+        if self.face_info["mode"] == "native":
+            print(f"VRChat のアバター「{self.face_info['avatar']}」：VRChat 標準の顔トラッキングで送ります", flush=True)
+        elif self.face_info["mode"] == "avatar":
+            n = self.face_info["count"]
+            print(f"VRChat のアバター「{self.face_info['avatar']}」：顔トラッキング用のパラメータ {n} 個" if n else
+                  f"VRChat のアバター「{self.face_info['avatar']}」：顔トラッキング用のパラメータはありません", flush=True)
+        else:
+            print("VRChat のアバターが変わりました（設定ファイルが見つからないので、よく使われる名前に送ります）", flush=True)
+        self.broadcast(self.face_info)
 
     def check_access(self, origin: str, path: str):
         """-> (allowed, reason). Pages from the allowed origins connect as they are; file:// pages need the code."""
@@ -311,6 +640,7 @@ class Bridge:
                 self.send(vmc_packets(msg), self.vmc)
             if self.vrc:
                 self.send(vrchat_packets(msg), self.vrc)
+                self.send(self.face.packets(msg.get("face"), time.monotonic()), self.vrc)
         elif kind == "chat" and self.vrc:
             # VRChat's chatbox limit; control characters (other than line breaks) are dropped
             text = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", "", str(msg.get("text", "")))[:144]
@@ -352,6 +682,7 @@ class Bridge:
         self.writers.add(writer)
         print(f"Web版がつながりました（{origin}）", flush=True)
         await self._send_text(writer, json.dumps({"type": "hello", "vmc": _fmt(self.vmc), "vrchat": _fmt(self.vrc), "vmcIn": self.args.vmc_in or None}))
+        await self._send_text(writer, json.dumps(self.face_info))
         buf = b""
         try:
             while True:
@@ -441,6 +772,15 @@ async def main_async(args):
             print(f"  VMC 受信: ポート {args.vmc_in}（{'LANからも' if args.vmc_in_lan else 'このPCの中だけ'}）", flush=True)
         except OSError as e:
             print(f"  VMC 受信ポート {args.vmc_in} を開けませんでした（ほかのアプリが使用中？）: {e}", flush=True)
+    if br.vrc and getattr(args, "vrchat_in", 0):
+        loop = asyncio.get_running_loop()
+        try:
+            await loop.create_datagram_endpoint(lambda: VRChatIn(br), local_addr=("127.0.0.1", args.vrchat_in))
+            where = br.face.osc_dir or "見つかりません（よく使われる名前に送ります）"
+            print(f"  VRChat からの受信: ポート {args.vrchat_in}（アバターの切り替えを知るため）／ 設定フォルダ: {where}", flush=True)
+        except OSError as e:
+            print(f"  VRChat からの受信ポート {args.vrchat_in} を開けませんでした（VRCFaceTracking など、ほかのアプリが使用中？）: {e}", flush=True)
+            print("  → 顔トラッキングは、よく使われる名前に送ります", flush=True)
     async with server:
         await asyncio.gather(server.serve_forever(), br.stats())
 
@@ -454,6 +794,8 @@ def main():
     ap.add_argument("--no-vrchat", action="store_true")
     ap.add_argument("--vmc-in", type=int, default=39542, help="UDP port to receive VMC motion on (0 = off)")
     ap.add_argument("--vmc-in-lan", action="store_true", help="accept VMC from other devices on the LAN (phones etc.)")
+    ap.add_argument("--vrchat-in", type=int, default=9001, help="UDP port VRChat sends to (to learn the current avatar; 0 = off)")
+    ap.add_argument("--vrchat-osc-dir", default=None, help="VRChat's OSC config folder, if it is not found by itself")
     ap.add_argument("--allow-origin", action="append", default=list(DEFAULT_ORIGINS),
                     help="extra page origin allowed to connect (e.g. https://example.com)")
     args = ap.parse_args()

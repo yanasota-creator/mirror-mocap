@@ -157,6 +157,7 @@ function solveHand(s, world, t, alpha) {
    Find hand points (hand AI, or the body AI's wrist/finger points) over the face, near the mouth, near the eyes. */
 let faceHeld = -1e9, jumpRejects = 0;
 let exprLocked = false, lastOcc = { face: false, t: -1e9 }; // 表情を固定 (H) / hands over the face, as last seen
+let vrcFace = null; // the 52 face scores for VRChat's face tracking (sent through the PC bridge)
 let faceNeutral = {}, lastBlend = null; // blendshape scores of your relaxed face (set at 正面リセット)
 function handPointsNorm() {
   const pts = [];
@@ -286,6 +287,20 @@ function solveFace(lms, blend, t, alpha, vw, vh, occ = { face: false, mouth: fal
     const sad = ramp((g('browInnerUp') * 0.6 + frown * 0.7 - browOuter * 0.4) * eg, 0.2, 0.5) * (1 - surprised) * (1 - target.happy);
     Object.assign(target, { angry: angry * 0.85, sad: sad * 0.8, surprised: surprised * 0.85 });
   } else for (const k of MOOD) target[k] = 0;
+  // VRChat face tracking: the 52 scores with the avatar's left / right (like the blinks above), the same sensitivity,
+  // and the blinks as the avatar shows them. Parts covered by a hand and the 表情を固定 lock keep their last values.
+  if ($('#optVrcFace').checked && !exprLocked) {
+    const f = { ...(vrcFace ?? {}) }, r3 = (v) => Math.round(v * 1000) / 1000;
+    for (const k of ARKIT) {
+      const part = k.startsWith('eye') ? 'eyes' : /^(mouth|jaw|cheek|tongue)/.test(k) ? 'mouth' : 'brow';
+      if (occ.face || occ[part]) continue;
+      const side = k.match(/(Left|Right)$/)?.[1];
+      const v = side ? subj(side.toLowerCase(), k.slice(0, -side.length)) : g(k);
+      f[k] = r3(part === 'mouth' ? Math.min(1, v * mg) : v);
+    }
+    if (!occ.face && !occ.eyes) { f.eyeBlinkLeft = r3(target.blinkLeft); f.eyeBlinkRight = r3(target.blinkRight); }
+    vrcFace = f;
+  }
   // perfect sync: the model's own 52 shapes take over the eyes and mouth (the basic shapes would deform the face twice)
   const ps = $('#optPerfectSync').checked ? perfectSyncMap() : null;
   if (ps) {

@@ -57,6 +57,7 @@ function connectBridge() {
     try {
       const m = JSON.parse(e.data);
       if (m.type === 'hello') bridgeStatus(`接続中：VMC → ${m.vmc ?? 'オフ'} ／ VRChat → ${m.vrchat ?? 'オフ'}${m.vmcIn ? ` ／ VMC受信 ポート${m.vmcIn}` : ''}`, 'ok');
+      else if (m.type === 'vrcft') vrcFaceStatus(m);
       else if (m.type === 'vmc') { vmcIn.frame = { bones: cleanBones(m.bones, 7), blend: cleanBlend(m.blend) }; vmcIn.t = performance.now() / 1000; }
       else if (m.type === 'frame' && VIEWER) {
         viewer.frame = { bones: cleanBones(m.bones, 4), pos: cleanBones(m.pos, 3), blend: cleanBlend(m.blend), model: typeof m.model === 'string' ? m.model : null };
@@ -65,6 +66,7 @@ function connectBridge() {
     } catch {}
   };
   ws.onclose = () => {
+    vrcFaceStatus(null);
     bridge.ws = null;
     if (!$('#optBridge').checked) { bridgeStatus('オフ'); return; }
     // a refused file page (wrong code) fails before opening, just like a bridge that isn't running
@@ -95,6 +97,19 @@ function cleanBlend(src) {
   }
   return out;
 }
+let vrcFaceInfo = null;
+function vrcFaceStatus(m = vrcFaceInfo) {
+  vrcFaceInfo = m;
+  const el = $('#vrcFaceStatus');
+  if (!$('#optVrcFace').checked) { el.textContent = ''; el.className = 'status'; return; }
+  if (!bridge.ws || bridge.ws.readyState !== 1 || !m) { el.textContent = '「PCブリッジに送信」をオンにして、bridge.py を起動すると送ります'; el.className = 'status'; return; }
+  const name = typeof m.avatar === 'string' ? m.avatar.slice(0, 64) : '';
+  if (m.mode === 'native') { el.textContent = `アバター「${name}」：VRChat 標準の顔トラッキングで送っています`; el.className = 'status ok'; }
+  else if (m.mode === 'avatar' && m.count > 0) { el.textContent = `アバター「${name}」：顔トラッキング用のパラメータ ${m.count} 個に送っています`; el.className = 'status ok'; }
+  else if (m.mode === 'avatar') { el.textContent = `アバター「${name}」には顔トラッキング用のパラメータがありません`; el.className = 'status bad'; }
+  else { el.textContent = 'アバターがまだ分かりません。よく使われる名前に送っています（VRChat でアバターを着替えると、合わせて送ります）'; el.className = 'status'; }
+}
+$('#optVrcFace').addEventListener('change', () => vrcFaceStatus());
 function bridgeSend(obj) { if (bridge.ws?.readyState === 1) { bridge.ws.send(JSON.stringify(obj)); return true; } return false; }
 function bridgeFrame(now) {
   if (VIEWER) return; // the viewer only shows what it receives
@@ -103,7 +118,9 @@ function bridgeFrame(now) {
   bridge.last = now;
   const blend = {};
   for (const k in extraExpr) blend[k] = r4(Math.min(1, Math.max(0, extraExpr[k] ?? 0)));
-  bridgeSend({ type: 'frame', ...exportPose(), trackers: exportTrackers(), blend, model: currentModelId && !String(currentModelId).startsWith('own:') ? currentModelId : null });
+  // the face goes only while it is seen: when it is lost, the bridge switches face tracking off and the avatar's own face returns
+  const face = $('#optVrcFace').checked && vrcFace && now - seen.face < 1 ? vrcFace : undefined;
+  bridgeSend({ type: 'frame', ...exportPose(), trackers: exportTrackers(), blend, face, model: currentModelId && !String(currentModelId).startsWith('own:') ? currentModelId : null });
 }
 function say(text, { final = true } = {}) {
   text = text.trim(); if (!text) return;

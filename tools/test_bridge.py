@@ -114,6 +114,8 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 101, origin)
         op, data = await c.recv()  # the bridge greets with its settings
         self.assertEqual(json.loads(data)["type"], "hello")
+        op, data = await c.recv()  # and with what it knows about the VRChat avatar's face tracking
+        self.assertEqual(json.loads(data)["type"], "vrcft")
         return c
 
     # ---------------------------------------------------------------- who may connect
@@ -164,6 +166,32 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         chat = [args for a, args in msgs if a == "/chatbox/input"][0]
         self.assertEqual(chat[0], "こんにちは[31m")  # control characters are dropped
 
+    async def test_face_reaches_vrchat_and_avatar_change_is_followed(self):
+        c = await self.open()
+        try:  # a failed check must not leave the connection open (tearDown would wait for it forever)
+            await c.send({"type": "frame", "face": {"jawOpen": 0.5, "eyeBlinkLeft": 1}})
+            await asyncio.sleep(0.2)
+            msgs = dict(self.udp_messages())
+            # avatar not known yet: both usual names, both tracking switches, and VRChat's own face tracking
+            self.assertAlmostEqual(msgs["/avatar/parameters/FT/v2/JawOpen"][0], 0.5, places=3)
+            self.assertAlmostEqual(msgs["/avatar/parameters/v2/JawOpen"][0], 0.5, places=3)
+            self.assertEqual(msgs["/avatar/parameters/FT/ExpressionTrackingActive"], [True])
+            self.assertEqual(len(msgs["/tracking/face/v1"][0]), B.NATIVE_FACE_LEN)
+            # the face is lost: tracking is switched off once, then nothing more is sent
+            await c.send({"type": "frame"}); await asyncio.sleep(0.2)
+            msgs = dict(self.udp_messages())
+            self.assertEqual(msgs["/avatar/parameters/FT/EyeTrackingActive"], [False])
+            self.assertNotIn("/avatar/parameters/FT/v2/JawOpen", msgs)
+            await c.send({"type": "frame"}); await asyncio.sleep(0.2)
+            face = [m for m in self.udp_messages() if m[0].startswith(("/avatar/parameters/", "/tracking/face/"))]
+            self.assertEqual(face, [])  # (the body still goes to VMC)
+            # VRChat says the avatar changed (no config file here): the page is told
+            B.VRChatIn(self.br).datagram_received(B.osc_message("/avatar/change", "avtr_test"), None)
+            op, data = await c.recv()
+            self.assertEqual(json.loads(data), {"type": "vrcft", "mode": "guess"})
+        finally:
+            c.close()
+
     async def test_broken_messages_do_not_end_the_connection(self):
         c = await self.open()
         for bad in ["not json", "[1,2,3]", "null", {"type": "frame", "bones": "x"}, {"type": "frame", "bones": {"hips": ["a"]}},
@@ -205,6 +233,101 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
             c.close()
 
 
+class FaceTrackingTest(unittest.TestCase):
+    AVATAR = "avtr_00000000-1111-2222-3333-444444444444"
+
+    def config_dir(self, d, params, full=False, name=None):
+        folder = Path(d) / "usr_x" / "Avatars"; folder.mkdir(parents=True)
+        cfg = {"id": self.AVATAR, "name": "テスト", "parameters": [
+            {"name": n, "input": {"address": "/avatar/parameters/" + n, "type": t}} for n, t in params]
+            + [{"name": "OutputOnly", "output": {"address": "/avatar/parameters/OutputOnly", "type": "Float"}}]}
+        if full:
+            cfg["fullFaceTracking"] = True
+        # VRChat writes the file with a BOM
+        (folder / (name or self.AVATAR + ".json")).write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8-sig")
+        return d
+
+    def sent(self, ft, face, now=0.0):
+        return dict(m for p in ft.packets(face, now) for m in B.osc_parse(p))
+
+    def test_sides_gaze_and_combined_values(self):
+        v = B.ft_params({"mouthSmileLeft": 0.8, "eyeBlinkRight": 1, "eyeLookInLeft": 0.6, "eyeLookOutRight": 0.6,
+                         "eyeLookUpLeft": 0.4, "eyeLookUpRight": 0.4, "jawOpen": 2, "browDownLeft": 1})
+        self.assertAlmostEqual(v["v2/MouthCornerPullLeft"], 0.8)
+        self.assertEqual(v["v2/MouthCornerPullRight"], 0)
+        self.assertAlmostEqual(v["v2/SmileFrownLeft"], 0.8)
+        self.assertEqual((v["v2/EyeOpenRight"], v["v2/EyeOpenLeft"]), (0, 1))
+        # both eyes looking to the right and up
+        self.assertAlmostEqual(v["v2/EyeLeftX"], 0.6); self.assertAlmostEqual(v["v2/EyeRightX"], 0.6)
+        self.assertAlmostEqual(v["v2/EyeY"], 0.4)
+        self.assertEqual(v["v2/JawOpen"], 1)  # clamped
+        self.assertEqual(v["v2/BrowExpressionLeft"], -1)  # angry brow
+        self.assertTrue(all(-1 <= x <= 1 for x in v.values()))
+        self.assertEqual(B.ft_params({"jawOpen": float("nan"), "eyeBlinkLeft": "x"})["v2/JawOpen"], 0)
+
+    def test_names_are_matched_like_vrcfacetracking(self):
+        plan = B.ft_plan([("FT/v2/JawOpen", "Float"), ("v2/MouthX", "Float"), ("Some/Folder/v2/EyeLeftX", "Float"),
+                          ("v1/v2/JawOpen", "Float"), ("FT/v2/JawOpenX", "Float"), ("JawOpen", "Float"),
+                          ("FT/EyeTrackingActive", "Bool"), ("FT/v2/EyeTrackingActive", "Bool"), ("FT/v2/JawOpen", "Int")])
+        self.assertEqual(sorted((k, n) for k, n, _, _ in plan),
+                         [("active", "FT/EyeTrackingActive"), ("float", "FT/v2/JawOpen"),
+                          ("float", "Some/Folder/v2/EyeLeftX"), ("float", "v2/MouthX")])
+
+    def test_binary_parameters(self):
+        plan = B.ft_plan([("FT/v2/JawOpen1", "Bool"), ("FT/v2/JawOpen2", "Bool"), ("FT/v2/JawOpen4", "Bool"), ("FT/v2/JawOpen3", "Bool"),
+                          ("FT/v2/SmileSadLeft1", "Bool"), ("FT/v2/SmileSadLeftNegative", "Bool")])
+        vals = {"v2/JawOpen": 5 / 8 + 0.01, "v2/SmileSadLeft": -0.6}
+        got = {n: B.ft_value(k, key, x, vals, True) for k, n, key, x in plan}
+        self.assertNotIn("FT/v2/JawOpen3", got)  # 3 is not a power of two
+        self.assertEqual([got["FT/v2/JawOpen1"], got["FT/v2/JawOpen2"], got["FT/v2/JawOpen4"]], [True, False, True])  # 5 = 101
+        self.assertEqual(got["FT/v2/SmileSadLeftNegative"], True)
+        self.assertEqual(got["FT/v2/SmileSadLeft1"], True)  # |-0.6| * 2 = 1 -> bit 0
+        self.assertTrue(B.ft_value("bit", "v2/JawOpen", (2, 8, False), {"v2/JawOpen": 1.0}, True))
+        self.assertFalse(B.ft_value("bit", "v2/MouthX", (0, 2, False), {"v2/MouthX": -1.0}, True))  # no Negative: cut
+
+    def test_only_the_avatars_parameters_are_sent(self):
+        with tempfile.TemporaryDirectory() as d:
+            ft = B.FaceTracking(Path(self.config_dir(d, [("FT/v2/JawOpen", "Float"), ("FT/v2/EyeLidLeft", "Float"),
+                                                       ("FT/LipTrackingActive", "Bool"), ("Unrelated", "Float")])))
+            self.assertEqual(ft.set_avatar(self.AVATAR), {"type": "vrcft", "mode": "avatar", "avatar": "テスト", "count": 3})
+            msgs = self.sent(ft, {"jawOpen": 0.3})
+            self.assertEqual(set(msgs), {"/avatar/parameters/FT/v2/JawOpen", "/avatar/parameters/FT/v2/EyeLidLeft",
+                                         "/avatar/parameters/FT/LipTrackingActive"})
+            self.assertEqual(self.sent(ft, {"jawOpen": 0.3}, 0.1), {})  # nothing changed
+            self.assertEqual(set(self.sent(ft, {"jawOpen": 0.4}, 0.2)), {"/avatar/parameters/FT/v2/JawOpen"})
+            self.assertEqual(len(self.sent(ft, {"jawOpen": 0.4}, 1.5)), 3)  # everything again once a second
+            self.assertEqual(ft.set_avatar("avtr_unknown")["mode"], "guess")
+
+    def test_config_found_by_id_when_the_file_has_another_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.config_dir(d, [("v2/JawOpen", "Float")], name="renamed.json")
+            (Path(d) / "usr_x" / "Avatars" / "broken.json").write_text("{not json")
+            name, params, full = B.load_avatar_config(Path(d), self.AVATAR)
+            self.assertEqual((name, params, full), ("テスト", [("v2/JawOpen", "Float")], False))
+            self.assertIsNone(B.load_avatar_config(Path(d), "../../etc"))
+
+    def test_vrchat_native_face_tracking(self):
+        with tempfile.TemporaryDirectory() as d:
+            ft = B.FaceTracking(Path(self.config_dir(d, [("FT/v2/JawOpen", "Float")], full=True)))
+            self.assertEqual(ft.set_avatar(self.AVATAR)["mode"], "native")
+            msgs = self.sent(ft, {"jawOpen": 1, "eyeLookOutRight": 1, "eyeBlinkLeft": 1})
+            self.assertEqual(list(msgs), ["/tracking/face/v1"])  # like VRCFaceTracking: only VRChat's own format
+            blob = msgs["/tracking/face/v1"][0]
+            self.assertEqual(len(blob), 102)
+            self.assertEqual(list(blob[:10]), [255, 0, 0, 0, 0, 0, 0, 0, 0, 255])  # right eye looks right; left eye shut
+            self.assertEqual(blob[14 + B.UNIFIED_ORDER.index("JawOpen")], 255)
+            self.assertEqual(len(B.UNIFIED_ORDER), 88)
+
+    def test_avatar_change_is_read_from_vrchat_packets(self):
+        seen = []
+        v = B.VRChatIn(argparse.Namespace(avatar_changed=seen.append))
+        v.datagram_received(B.osc_bundle([B.osc_message("/avatar/parameters/Foo", 1.0),
+                                          B.osc_message("/avatar/change", self.AVATAR)]), None)
+        v.datagram_received(B.osc_message("/avatar/parameters/Foo", 0.5), None)
+        v.datagram_received(b"/avatar/change\0\0,b\0\0\x7f\xff\xff\xff", None)  # broken
+        self.assertEqual(seen, [self.AVATAR])
+
+
 class VMCInTest(unittest.TestCase):
     def setUp(self):
         self.sent = []
@@ -237,8 +360,8 @@ class VMCInTest(unittest.TestCase):
         self.assertNotIn("Joy", self.v.blend)
 
     def test_osc_round_trip(self):
-        m = B.osc_message("/a/b", 1, 2.5, "テキスト", True, False)
-        self.assertEqual(B.osc_parse(m), [("/a/b", [1, 2.5, "テキスト", True, False])])
+        m = B.osc_message("/a/b", 1, 2.5, "テキスト", True, False, b"\x01\x02\x03")
+        self.assertEqual(B.osc_parse(m), [("/a/b", [1, 2.5, "テキスト", True, False, b"\x01\x02\x03"])])
 
     def test_unmask(self):
         data, mask = os.urandom(1001), os.urandom(4)

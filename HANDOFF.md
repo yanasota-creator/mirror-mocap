@@ -1,6 +1,6 @@
 # Mirror Mocap 引き継ぎ資料
 
-最終更新：2026-11-26（4回目のセッション：ファイル分割・表情・セキュリティ・設定欄の整理・テストの自動化）。次のセッション（人でもAIでも）が、ここから続きを始められるように書いています。
+最終更新：2026-12-07（5回目のセッション：VRChat の顔トラッキング）。4回目（2026-11-26）はファイル分割・表情・セキュリティ・設定欄の整理・テストの自動化。次のセッション（人でもAIでも）が、ここから続きを始められるように書いています。
 
 ---
 
@@ -151,9 +151,10 @@ tools/                     開発用（build.py, test_all.py, test_bridge.py, we
 
 | 経路 | 方式・ポート | 中身 |
 |---|---|---|
-| Web版 → bridge.py | WebSocket `ws://127.0.0.1:39541` | `{type:'frame', bones, pos, trackers, blend, model}`（約30回/秒）、`chat` `typing` `param` `jump`、OBSビューアは `{type:'hello', role:'viewer'}` |
+| Web版 → bridge.py | WebSocket `ws://127.0.0.1:39541` | `{type:'frame', bones, pos, trackers, blend, face, model}`（約30回/秒。`face` は「顔トラッキングで送る」がオンで顔が見えているときだけ。ARKit 52種、左右はアバター基準）、`chat` `typing` `param` `jump`、OBSビューアは `{type:'hello', role:'viewer'}` |
 | bridge.py → VMC受信アプリ | UDP 39539 | `/VMC/Ext/Bone/Pos`（Unityの骨名、左手系）、`/VMC/Ext/Blend/Val`（VRM0の名前 A, Joy など）→ `/VMC/Ext/Blend/Apply` |
-| bridge.py → VRChat | UDP 9000 | `/tracking/trackers/1〜8/position・rotation`、`head`、`/chatbox/input`、`/avatar/parameters/<名前>`、`/input/Jump` |
+| bridge.py → VRChat | UDP 9000 | `/tracking/trackers/1〜8/position・rotation`、`head`、`/chatbox/input`、`/avatar/parameters/<名前>`、`/input/Jump`。顔トラッキング：`/avatar/parameters/…/v2/<Unified名>`（float・ビット形式・`…TrackingActive`）、標準対応アバターには `/tracking/face/v1`（102バイトの blob） |
+| VRChat → bridge.py | UDP 9001（127.0.0.1） | `/avatar/change` だけ読む → `LocalLow/VRChat/VRChat/OSC/usr_*/Avatars/*.json` から今のアバターのパラメータを調べる → Web版に `{type:'vrcft', mode, avatar, count}` |
 | VMC送信アプリ → bridge.py → Web版 | UDP 39542（`--vmc-in-lan` で LAN からも）→ WebSocket | `{type:'vmc', bones, blend}` |
 | bridge.py → OBSビューア | WebSocket | 送る側の `frame` をそのまま中継 |
 | tracker.py → Unity | UDP 39540 | `pose` `vis` `hl` `hr` `face` `bs` `occ` `sh`（肩の中心と肩幅のピクセル値）、`mood`（4回目で追加：眉の下がり・眉頭の上がり・眉尻の上がり・目の見開き・口角の下がり・鼻のしわ・目の細め。Unity が Web版と同じ式で喜怒哀驚にする。無い古いトラッカーでも動く） |
@@ -180,7 +181,7 @@ tools/                     開発用（build.py, test_all.py, test_bridge.py, we
 ### 開発環境では確かめられないこと（利用者の実機で確認が必要）
 優先度の高い順です。
 1. **Unity実機**：`native/README.md` の「5. 動作確認チェックリスト」（13項目）。とくに骨の向き・左右
-2. **外部アプリ**：VSeeFace / Warudo（VMC。骨の回転の向き）、VRChat（トラッカーは VR モードのみ、チャットボックス、表情パラメータ、ジャンプ）、mocopi・iPhone アプリからの VMC 受信、**OBS のブラウザソース**（透過表示）
+2. **外部アプリ**：VSeeFace / Warudo（VMC。骨の回転の向き）、VRChat（トラッカーは VR モードのみ、チャットボックス、表情パラメータ、ジャンプ、**顔トラッキング（5回目で追加。VRCFT 対応アバターと VRChat 標準の両方）**）、mocopi・iPhone アプリからの VMC 受信、**OBS のブラウザソース**（透過表示）
 3. **実際の手の動き**：掴む・離す・持ち替え、拍手、ピース、グッド、指差し、リフティング（テストでは握り具合などの値を直接与えた）
 4. **Windows の起動ファイル**（.bat）。Mac 用は、この環境で起動まで確認済み
 5. 速さ（GPU のある PC・スマホ）、マイク口パク（偽デバイスのビープ音で反応だけ確認）、音声認識（確認ダイアログまで）
@@ -201,6 +202,8 @@ tools/                     開発用（build.py, test_all.py, test_bridge.py, we
   - 描画は1秒に3〜5コマしか出ません。決まった時間だけ待つテストは失敗しやすいので、結果が出るまで待つ形で書きます
   - 「しばらく変わらないこと」を確かめるテスト（表情の固定など）は、待つと遅いマシンで結果が変わる。顔のデータを `testFace` で続けて与えて、すぐ値を読む形にする（うなずきは時刻も指定する）
   - Playwright の `waitForFunction` に async 関数を渡すと、Promise が「真」と判定されて待ちません
+  - `test_bridge.py`：WebSocket につないだテストで判定に失敗すると、接続が残ったまま `asyncTearDown` の `wait_closed()` が永遠に待ち、止まったように見えます（`addCleanup` は tearDown の後なので効かない）。`try: … finally: c.close()` で囲む
+  - VRChat の顔トラッキングの仕様は、VRChat 公式サイト（creators.vrchat.com）がこの環境のネットワークで開けなかったので、GitHub の VRCFaceTracking のソース（`benaclejames/VRCFaceTracking`）を読んで合わせました。`UnifiedExpressionsParameters.cs`（名前と合成の式）、`BinaryBaseParameter.cs`（ビット形式）、`BaseParameter.cs`（名前の照合）、`UnifiedData.cs`（`/tracking/face/v1` の102バイト）
   - 折りたたまれている欄の中の要素はクリックできません。テストでは `.sec.closed` を外してから操作します
   - チェックボックスをクリックした直後は、キー入力が入力欄に向いていて、ページのキー操作が無視されます。先に3D画面をクリックします
 - **PC版トラッカーの自動テスト**：`tools/test_tracker.py 動画`（`test_all.py --cam` でも流れる。GitHub では毎回）。送る内容の数と、NaN がないことを確かめる
@@ -236,4 +239,3 @@ tools/                     開発用（build.py, test_all.py, test_bridge.py, we
 - 利用者の実機確認（上の7の順番）の結果をもらって直すのが最優先
 - Unity 版に、Web版の配信機能（背景・表情ボタンなど）をどこまで移すか、利用者と相談する
 - 表情の感度（喜怒哀驚のしきい値）を、利用者の実際の顔に合わせて調整する
-- VRChat の顔トラッキング用パラメータ（VRCFaceTracking 形式）に、表情52種を送る。パラメータ名の仕様の確認が必要

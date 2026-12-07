@@ -1,5 +1,6 @@
 /* ---------------- Boot ---------------- */
 const savedModel = loadSettings();
+vrcFaceStatus();
 applyVoice(); // the numbers next to the sliders, after the saved settings are back
 applyRenderQuality();
 setAvatar(buildMannequin());
@@ -24,5 +25,5 @@ window.__mocap = { get avatar() { return avatar; }, get running() { return runni
     put(33, -32, -24); put(263, 32, -24); put(10, 0, -72); put(152, 0, 72);
     solveFace(lms, Object.entries(scores).map(([categoryName, score]) => ({ categoryName, score })), t, 1, 640, 480); seen.face = t;
   },
-  perfectSyncMap, ARKIT, Raycaster: THREE.Raycaster, blush, nod, swings, stepNod, voice, VOICE_PRESETS, VOICE_WORKLET, setExprLock, get exprLocked() { return exprLocked; }, get blend() { return lastBlend; },
+  perfectSyncMap, ARKIT, Raycaster: THREE.Raycaster, blush, nod, swings, stepNod, voice, VOICE_PRESETS, VOICE_WORKLET, setExprLock, get exprLocked() { return exprLocked; }, get blend() { return lastBlend; }, get vrcFace() { return vrcFace; },
   testOcclusion(lms, hands, aspect) { const keep = [latest.hands, latest.body]; latest.hands = { landmarks: hands }; latest.body = null; const r = faceOcclusion(lms, aspect); [latest.hands, latest.body] = keep; return r; } };

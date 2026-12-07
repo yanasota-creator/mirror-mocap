@@ -129,6 +129,19 @@ const cam = process.argv[2];
     const status = await ev(() => document.getElementById('psStatus').textContent);
     await stopFace(); return ok && /パーフェクトシンクで動かしています/.test(status);
   });
+  await check('VRChat 顔トラッキング：アバターと同じ側の目・口で送るデータを作る', async () => {
+    await ev(() => { const el = document.getElementById('optVrcFace'); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    const status = await ev(() => document.getElementById('vrcFaceStatus').textContent);
+    // MediaPipe's left eye shut and left mouth corner up: the data for VRChat must use the same side the avatar on screen uses
+    const r = await ev(() => { const m = window.__mocap; for (let i = 0; i < 12; i++) m.testFace({ eyeBlinkLeft: 0.95, mouthSmileLeft: 0.7, jawOpen: 0.4 });
+      const em = m.avatar.vrm.expressionManager, f = m.vrcFace;
+      return { f, avL: em.getValue('blinkLeft'), avR: em.getValue('blinkRight') }; });
+    await ev(() => { const el = document.getElementById('optVrcFace'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    const f = r.f ?? {}, avatarLeftShut = r.avL > r.avR;
+    const sameSide = avatarLeftShut ? f.eyeBlinkLeft > 0.6 && f.eyeBlinkRight < 0.2 && f.mouthSmileLeft > 0.5 && !f.mouthSmileRight
+      : f.eyeBlinkRight > 0.6 && f.eyeBlinkLeft < 0.2 && f.mouthSmileRight > 0.5 && !f.mouthSmileLeft;
+    return sameSide && f.jawOpen > 0.3 && /bridge\.py を起動すると送ります/.test(status);
+  });
   await check('設定のタブと検索で、目的の設定だけが出る', async () => {
     const visible = (id) => ev((id) => !!document.getElementById(id)?.offsetParent, id);
     await page.click('#panelNav [data-cat="face"]');

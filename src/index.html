@@ -382,6 +382,8 @@
         <label for="vrcParam">VRChat：表情ボタンで送るパラメータ名</label>
         <input type="text" id="vrcParam" class="text" placeholder="例：Expression（空欄なら送らない）" maxlength="64" spellcheck="false" autocomplete="off">
         <p class="hint">表情ボタンを押すと、そのパラメータに番号（喜=1・怒=2・哀=3・驚=4・穏=5、解除=0）を送ります。番号の意味はアバターの作り次第です。</p>
+        <label class="toggle"><span>VRChat：表情を顔トラッキングで送る<small>口・目・眉・視線を細かく動かします。顔トラッキング対応のアバター（VRCFaceTracking 用のパラメータ、または VRChat 標準の顔トラッキングがあるもの）で使えます。VRCFaceTracking のアプリは要りません（同時に起動しないでください）</small></span><input type="checkbox" id="optVrcFace"></label>
+        <p class="status" id="vrcFaceStatus" aria-live="polite"></p>
         <label class="toggle"><span>VRChat：両手を上げるとジャンプ<small>両手を頭より上に上げると、VRChat でジャンプします</small></span><input type="checkbox" id="optJump"></label>
         <p class="hint">使い方は GitHub の native/README.md の「外部連携」にあります。</p>
         <p class="hint"><b>OBS に背景なしで映す</b>：OBS の「ブラウザ」ソースに次のURLを入れると、このページの動きが透明な背景で映ります（ブリッジが必要）。</p>

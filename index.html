@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- What this page may load and talk to. Even if something slipped a script in, it could not send data anywhere else.
      tools/build.py fills in the fingerprints of the scripts written in this page (script-src). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tzh7ryX+RjukpTFidIaDUILEPFYE/jUL84Htwa7se/k=' 'sha256-9jyz2hjEltzj8pU267Rf3sGJVd0FmwVNHHiafdIj1Io=' 'sha256-gl2Z/Yc86wxnD2c29z/WX7ATFPiwDXPzCt2LvLd1Ieo=' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data: https://raw.githubusercontent.com https://cdn.jsdelivr.net; media-src blob: mediastream:; connect-src https://cdn.jsdelivr.net https://storage.googleapis.com https://raw.githubusercontent.com ws://127.0.0.1:39541 blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tzh7ryX+RjukpTFidIaDUILEPFYE/jUL84Htwa7se/k=' 'sha256-4Jf6aAOKidBaAokO6kRkDdc8ZjNF6m7wAoHInrOgMS8=' 'sha256-gl2Z/Yc86wxnD2c29z/WX7ATFPiwDXPzCt2LvLd1Ieo=' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data: https://raw.githubusercontent.com https://cdn.jsdelivr.net; media-src blob: mediastream:; connect-src https://cdn.jsdelivr.net https://storage.googleapis.com https://raw.githubusercontent.com ws://127.0.0.1:39541 blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Mirror Mocap</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -614,6 +614,8 @@ body.stream .stage { height: 100%; min-height: 0; }
         <label for="vrcParam">VRChat：表情ボタンで送るパラメータ名</label>
         <input type="text" id="vrcParam" class="text" placeholder="例：Expression（空欄なら送らない）" maxlength="64" spellcheck="false" autocomplete="off">
         <p class="hint">表情ボタンを押すと、そのパラメータに番号（喜=1・怒=2・哀=3・驚=4・穏=5、解除=0）を送ります。番号の意味はアバターの作り次第です。</p>
+        <label class="toggle"><span>VRChat：表情を顔トラッキングで送る<small>口・目・眉・視線を細かく動かします。顔トラッキング対応のアバター（VRCFaceTracking 用のパラメータ、または VRChat 標準の顔トラッキングがあるもの）で使えます。VRCFaceTracking のアプリは要りません（同時に起動しないでください）</small></span><input type="checkbox" id="optVrcFace"></label>
+        <p class="status" id="vrcFaceStatus" aria-live="polite"></p>
         <label class="toggle"><span>VRChat：両手を上げるとジャンプ<small>両手を頭より上に上げると、VRChat でジャンプします</small></span><input type="checkbox" id="optJump"></label>
         <p class="hint">使い方は GitHub の native/README.md の「外部連携」にあります。</p>
         <p class="hint"><b>OBS に背景なしで映す</b>：OBS の「ブラウザ」ソースに次のURLを入れると、このページの動きが透明な背景で映ります（ブリッジが必要）。</p>
@@ -1156,6 +1158,7 @@ function solveHand(s, world, t, alpha) {
    Find hand points (hand AI, or the body AI's wrist/finger points) over the face, near the mouth, near the eyes. */
 let faceHeld = -1e9, jumpRejects = 0;
 let exprLocked = false, lastOcc = { face: false, t: -1e9 }; // 表情を固定 (H) / hands over the face, as last seen
+let vrcFace = null; // the 52 face scores for VRChat's face tracking (sent through the PC bridge)
 let faceNeutral = {}, lastBlend = null; // blendshape scores of your relaxed face (set at 正面リセット)
 function handPointsNorm() {
   const pts = [];
@@ -1285,6 +1288,20 @@ function solveFace(lms, blend, t, alpha, vw, vh, occ = { face: false, mouth: fal
     const sad = ramp((g('browInnerUp') * 0.6 + frown * 0.7 - browOuter * 0.4) * eg, 0.2, 0.5) * (1 - surprised) * (1 - target.happy);
     Object.assign(target, { angry: angry * 0.85, sad: sad * 0.8, surprised: surprised * 0.85 });
   } else for (const k of MOOD) target[k] = 0;
+  // VRChat face tracking: the 52 scores with the avatar's left / right (like the blinks above), the same sensitivity,
+  // and the blinks as the avatar shows them. Parts covered by a hand and the 表情を固定 lock keep their last values.
+  if ($('#optVrcFace').checked && !exprLocked) {
+    const f = { ...(vrcFace ?? {}) }, r3 = (v) => Math.round(v * 1000) / 1000;
+    for (const k of ARKIT) {
+      const part = k.startsWith('eye') ? 'eyes' : /^(mouth|jaw|cheek|tongue)/.test(k) ? 'mouth' : 'brow';
+      if (occ.face || occ[part]) continue;
+      const side = k.match(/(Left|Right)$/)?.[1];
+      const v = side ? subj(side.toLowerCase(), k.slice(0, -side.length)) : g(k);
+      f[k] = r3(part === 'mouth' ? Math.min(1, v * mg) : v);
+    }
+    if (!occ.face && !occ.eyes) { f.eyeBlinkLeft = r3(target.blinkLeft); f.eyeBlinkRight = r3(target.blinkRight); }
+    vrcFace = f;
+  }
   // perfect sync: the model's own 52 shapes take over the eyes and mouth (the basic shapes would deform the face twice)
   const ps = $('#optPerfectSync').checked ? perfectSyncMap() : null;
   if (ps) {
@@ -2025,7 +2042,7 @@ $('#optQuality').onchange = async () => {
 
 /* ---------------- Remembered settings (this browser only) ---------------- */
 const SETTINGS_KEY = 'mirror-mocap-settings';
-const SAVED_IDS = ['optQuality', 'optBody', 'optFace', 'optHands', 'optLegs', 'optMirror', 'optSmooth', 'optJiggle', 'optPreview', 'optPreviewLock', 'optBg', 'optMicGain', 'optGravity', 'optBridge', 'optLight', 'optAutoEyes', 'accEars', 'accCrown', 'accGlasses', 'accHalo', 'optGesture', 'optFx', 'optSway', 'motionFormat', 'optBubble', 'optChatVrc', 'optMove', 'optSaveVrm', 'optCalibDelay', 'recFormat', 'optRecDelay', 'optWeather', 'optFollow', 'optVmcIn', 'optClap', 'optShotAlpha', 'vrcParam', 'optJump', 'optSit', 'optChair', 'optDesk', 'optLaser', 'optGood', 'optIdleSway', 'optMouseGaze', 'optPoke', 'optSfx', 'optNeutral', 'optMouthGain', 'optBlinkGain', 'optBgmVol', 'optEmotion', 'optEmotionGain', 'optPerfectSync', 'optBlush', 'optNod', 'optMeter', 'optVoicePreset', 'optVoicePitch', 'optVoiceVol', 'optVoiceMonitor'];
+const SAVED_IDS = ['optQuality', 'optBody', 'optFace', 'optHands', 'optLegs', 'optMirror', 'optSmooth', 'optJiggle', 'optPreview', 'optPreviewLock', 'optBg', 'optMicGain', 'optGravity', 'optBridge', 'optLight', 'optAutoEyes', 'accEars', 'accCrown', 'accGlasses', 'accHalo', 'optGesture', 'optFx', 'optSway', 'motionFormat', 'optBubble', 'optChatVrc', 'optMove', 'optSaveVrm', 'optCalibDelay', 'recFormat', 'optRecDelay', 'optWeather', 'optFollow', 'optVmcIn', 'optClap', 'optShotAlpha', 'vrcParam', 'optVrcFace', 'optJump', 'optSit', 'optChair', 'optDesk', 'optLaser', 'optGood', 'optIdleSway', 'optMouseGaze', 'optPoke', 'optSfx', 'optNeutral', 'optMouthGain', 'optBlinkGain', 'optBgmVol', 'optEmotion', 'optEmotionGain', 'optPerfectSync', 'optBlush', 'optNod', 'optMeter', 'optVoicePreset', 'optVoicePitch', 'optVoiceVol', 'optVoiceMonitor'];
 function loadSettings() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch {}
@@ -3527,6 +3544,7 @@ function connectBridge() {
     try {
       const m = JSON.parse(e.data);
       if (m.type === 'hello') bridgeStatus(`接続中：VMC → ${m.vmc ?? 'オフ'} ／ VRChat → ${m.vrchat ?? 'オフ'}${m.vmcIn ? ` ／ VMC受信 ポート${m.vmcIn}` : ''}`, 'ok');
+      else if (m.type === 'vrcft') vrcFaceStatus(m);
       else if (m.type === 'vmc') { vmcIn.frame = { bones: cleanBones(m.bones, 7), blend: cleanBlend(m.blend) }; vmcIn.t = performance.now() / 1000; }
       else if (m.type === 'frame' && VIEWER) {
         viewer.frame = { bones: cleanBones(m.bones, 4), pos: cleanBones(m.pos, 3), blend: cleanBlend(m.blend), model: typeof m.model === 'string' ? m.model : null };
@@ -3535,6 +3553,7 @@ function connectBridge() {
     } catch {}
   };
   ws.onclose = () => {
+    vrcFaceStatus(null);
     bridge.ws = null;
     if (!$('#optBridge').checked) { bridgeStatus('オフ'); return; }
     // a refused file page (wrong code) fails before opening, just like a bridge that isn't running
@@ -3565,6 +3584,19 @@ function cleanBlend(src) {
   }
   return out;
 }
+let vrcFaceInfo = null;
+function vrcFaceStatus(m = vrcFaceInfo) {
+  vrcFaceInfo = m;
+  const el = $('#vrcFaceStatus');
+  if (!$('#optVrcFace').checked) { el.textContent = ''; el.className = 'status'; return; }
+  if (!bridge.ws || bridge.ws.readyState !== 1 || !m) { el.textContent = '「PCブリッジに送信」をオンにして、bridge.py を起動すると送ります'; el.className = 'status'; return; }
+  const name = typeof m.avatar === 'string' ? m.avatar.slice(0, 64) : '';
+  if (m.mode === 'native') { el.textContent = `アバター「${name}」：VRChat 標準の顔トラッキングで送っています`; el.className = 'status ok'; }
+  else if (m.mode === 'avatar' && m.count > 0) { el.textContent = `アバター「${name}」：顔トラッキング用のパラメータ ${m.count} 個に送っています`; el.className = 'status ok'; }
+  else if (m.mode === 'avatar') { el.textContent = `アバター「${name}」には顔トラッキング用のパラメータがありません`; el.className = 'status bad'; }
+  else { el.textContent = 'アバターがまだ分かりません。よく使われる名前に送っています（VRChat でアバターを着替えると、合わせて送ります）'; el.className = 'status'; }
+}
+$('#optVrcFace').addEventListener('change', () => vrcFaceStatus());
 function bridgeSend(obj) { if (bridge.ws?.readyState === 1) { bridge.ws.send(JSON.stringify(obj)); return true; } return false; }
 function bridgeFrame(now) {
   if (VIEWER) return; // the viewer only shows what it receives
@@ -3573,7 +3605,9 @@ function bridgeFrame(now) {
   bridge.last = now;
   const blend = {};
   for (const k in extraExpr) blend[k] = r4(Math.min(1, Math.max(0, extraExpr[k] ?? 0)));
-  bridgeSend({ type: 'frame', ...exportPose(), trackers: exportTrackers(), blend, model: currentModelId && !String(currentModelId).startsWith('own:') ? currentModelId : null });
+  // the face goes only while it is seen: when it is lost, the bridge switches face tracking off and the avatar's own face returns
+  const face = $('#optVrcFace').checked && vrcFace && now - seen.face < 1 ? vrcFace : undefined;
+  bridgeSend({ type: 'frame', ...exportPose(), trackers: exportTrackers(), blend, face, model: currentModelId && !String(currentModelId).startsWith('own:') ? currentModelId : null });
 }
 function say(text, { final = true } = {}) {
   text = text.trim(); if (!text) return;
@@ -4177,6 +4211,7 @@ $('#voiceOut').onfocus = () => { if (voice.on) listVoiceOutputs(); }; // a cable
 applyVoice();
 /* ---------------- Boot ---------------- */
 const savedModel = loadSettings();
+vrcFaceStatus();
 applyVoice(); // the numbers next to the sliders, after the saved settings are back
 applyRenderQuality();
 setAvatar(buildMannequin());
@@ -4201,7 +4236,7 @@ window.__mocap = { get avatar() { return avatar; }, get running() { return runni
     put(33, -32, -24); put(263, 32, -24); put(10, 0, -72); put(152, 0, 72);
     solveFace(lms, Object.entries(scores).map(([categoryName, score]) => ({ categoryName, score })), t, 1, 640, 480); seen.face = t;
   },
-  perfectSyncMap, ARKIT, Raycaster: THREE.Raycaster, blush, nod, swings, stepNod, voice, VOICE_PRESETS, VOICE_WORKLET, setExprLock, get exprLocked() { return exprLocked; }, get blend() { return lastBlend; },
+  perfectSyncMap, ARKIT, Raycaster: THREE.Raycaster, blush, nod, swings, stepNod, voice, VOICE_PRESETS, VOICE_WORKLET, setExprLock, get exprLocked() { return exprLocked; }, get blend() { return lastBlend; }, get vrcFace() { return vrcFace; },
   testOcclusion(lms, hands, aspect) { const keep = [latest.hands, latest.body]; latest.hands = { landmarks: hands }; latest.body = null; const r = faceOcclusion(lms, aspect); [latest.hands, latest.body] = keep; return r; } };
 </script>
 <!-- If the libraries can't be loaded (offline, or cdn.jsdelivr.net blocked), the page would just sit there: say why instead -->
