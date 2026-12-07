@@ -227,6 +227,12 @@ tools/                     開発用（build.py, test_all.py, test_bridge.py, we
 
 ## 10. 次にやるとよいこと（案）
 
+### 4回目のセッションの終わりに残っていること（利用者の返事待ち）
+- **Organization（グループ用アカウント）への移行**：顔バレ対策で、アカウント名「yanasota-creator」を公開URLに出さないため。利用者が Organization を作ってリポジトリを移したら、名前を聞いて次を直す：`native/bridge/bridge.py` の `DEFAULT_ORIGINS`、`tools/test_bridge.py` の Origin、README・native/README・HANDOFF の URL。移したら GitHub Pages が有効か確認。古いURLは自動転送されない
+- **履歴に残ったメールアドレス**：利用者自身のコミット4件に gmail が入っている。消すには履歴の書き換え（強制 push）が必要で、**利用者がはっきり頼んだときだけ**行う。今後の分は GitHub の Settings → Emails →「Keep my email addresses private」で防げる（利用者に案内済み）
+- **配布**：ライセンス未設定（LICENSE ファイルなし）。どれにするかは利用者が決める。PC版を .exe にする案（GitHub Actions の Windows で PyInstaller）を提案済み・未着手
+- **実機での確認待ち**：ボイスチェンジャー（本物の声では未確認。上げすぎると早回しっぽくなる方式）、シーン、AI読み込みの進み具合表示、Unity の喜怒哀驚、そして上の「7. 確認できていること・いないこと」の連携（VSeeFace・VRChat・OBS・Unity は一度も実機で動かしていない）
+
 - 利用者の実機確認（上の7の順番）の結果をもらって直すのが最優先
 - Unity 版に、Web版の配信機能（背景・表情ボタンなど）をどこまで移すか、利用者と相談する
 - 表情の感度（喜怒哀驚のしきい値）を、利用者の実際の顔に合わせて調整する
