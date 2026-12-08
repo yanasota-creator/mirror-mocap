@@ -16,9 +16,9 @@ PC内蔵カメラ1台（フルトラッキングなし）で、体・顔（表�
 | **PC版 Unity** | `native/unity/Assets/MirrorMocap/MirrorMocapReceiver.cs` | UniVRM 0.131 のソースと照合し、スタブでのコンパイルだけ確認。**Unity実機では一度も動かしていない** |
 | 開発用の道具 | `tools/` | 自動テスト（`webtest/smoke.js`）、Unityのコンパイル確認、OSC受信テスト。説明は `tools/README.md` |
 
-- リポジトリ：https://github.com/yanasota-creator/mirror-mocap
-- 公開URL（GitHub Pages、スマホでも使用可）：https://yanasota-creator.github.io/mirror-mocap/
-- OBS用ビューア：https://yanasota-creator.github.io/mirror-mocap/?viewer
+- リポジトリ：https://github.com/wakuwakudokiddokkioook/mirror-mocap
+- 公開URL（GitHub Pages、スマホでも使用可）：https://wakuwakudokiddokkioook.github.io/mirror-mocap/
+- OBS用ビューア：https://wakuwakudokiddokkioook.github.io/mirror-mocap/?viewer
 - 利用者向けの説明：`README.md`（「できること」の表が機能一覧）、`native/README.md`（PC版・ブリッジ・外部連携・Unity のチェックリスト）
 
 ## 2. 利用者について
@@ -231,7 +231,7 @@ tools/                     開発用（build.py, test_all.py, test_bridge.py, we
 ## 10. 次にやるとよいこと（案）
 
 ### 4回目のセッションの終わりに残っていること（利用者の返事待ち）
-- **Organization（グループ用アカウント）への移行**：顔バレ対策で、アカウント名「yanasota-creator」を公開URLに出さないため。利用者が Organization を作ってリポジトリを移したら、名前を聞いて次を直す：`native/bridge/bridge.py` の `DEFAULT_ORIGINS`、`tools/test_bridge.py` の Origin、README・native/README・HANDOFF の URL。移したら GitHub Pages が有効か確認。古いURLは自動転送されない
+- **Organization（グループ用アカウント）への移行：完了**（2026-12-08）。顔バレ対策で、リポジトリを個人アカウントから Organization「wakuwakudokiddokkioook」に移した。新しい公開URLは https://wakuwakudokiddokkioook.github.io/mirror-mocap/ 。以前の個人アカウント名のURLは自動転送されず使えない（ブックマーク・OBS のブラウザソースは新URLに変更が必要）。`native/bridge/bridge.py` の `DEFAULT_ORIGINS`、`tools/test_bridge.py`、各README・HANDOFF のURLは新名に直し済み
 - **履歴に残ったメールアドレス**：利用者自身のコミット4件に gmail が入っている。消すには履歴の書き換え（強制 push）が必要で、**利用者がはっきり頼んだときだけ**行う。今後の分は GitHub の Settings → Emails →「Keep my email addresses private」で防げる（利用者に案内済み）
 - **配布**：ライセンス未設定（LICENSE ファイルなし）。どれにするかは利用者が決める。PC版を .exe にする案（GitHub Actions の Windows で PyInstaller）を提案済み・未着手
 - **実機での確認待ち**：ボイスチェンジャー（本物の声では未確認。上げすぎると早回しっぽくなる方式）、シーン、AI読み込みの進み具合表示、Unity の喜怒哀驚、そして上の「7. 確認できていること・いないこと」の連携（VSeeFace・VRChat・OBS・Unity は一度も実機で動かしていない）

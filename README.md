@@ -3,7 +3,7 @@
 PC内蔵カメラ1台で、体・顔（表情）・指の動きを推定して3Dアバターを動かすWebページです。
 推定はすべてブラウザ内で行います（Google MediaPipe）。カメラ映像が外部に送られることはありません。
 
-**すぐ使う**：https://yanasota-creator.github.io/mirror-mocap/ を Chrome / Edge / スマホのブラウザで開くだけです。
+**すぐ使う**：https://wakuwakudokiddokkioook.github.io/mirror-mocap/ を Chrome / Edge / スマホのブラウザで開くだけです。
 
 | フォルダ・ファイル | 中身 |
 |---|---|

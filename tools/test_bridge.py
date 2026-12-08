@@ -109,7 +109,7 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
             except BlockingIOError:
                 return out
 
-    async def open(self, origin="https://yanasota-creator.github.io", path="/"):
+    async def open(self, origin="https://wakuwakudokiddokkioook.github.io", path="/"):
         status, c = await Client.connect(self.port, origin, path)
         self.assertEqual(status, 101, origin)
         op, data = await c.recv()  # the bridge greets with its settings
@@ -120,11 +120,11 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
 
     # ---------------------------------------------------------------- who may connect
     async def test_allowed_origins_connect(self):
-        for origin in ["https://yanasota-creator.github.io", "http://localhost:8000", "http://127.0.0.1:5500"]:
+        for origin in ["https://wakuwakudokiddokkioook.github.io", "http://localhost:8000", "http://127.0.0.1:5500"]:
             (await self.open(origin)).close()
 
     async def test_other_sites_are_refused(self):
-        for origin in ["https://evil.example", "http://localhost.evil.example", "https://yanasota-creator.github.io.evil.example", ""]:
+        for origin in ["https://evil.example", "http://localhost.evil.example", "https://wakuwakudokiddokkioook.github.io.evil.example", ""]:
             status, c = await Client.connect(self.port, origin)
             self.assertEqual(status, 403, origin); c.close()
 
@@ -227,7 +227,7 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_too_many_clients_are_refused(self):
         cs = [await self.open() for _ in range(B.MAX_CLIENTS)]
-        status, extra = await Client.connect(self.port, "https://yanasota-creator.github.io")
+        status, extra = await Client.connect(self.port, "https://wakuwakudokiddokkioook.github.io")
         self.assertEqual(status, 403)
         for c in cs + [extra]:
             c.close()

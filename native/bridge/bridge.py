@@ -33,7 +33,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-DEFAULT_ORIGINS = ["https://yanasota-creator.github.io", "http://localhost", "http://127.0.0.1"]
+DEFAULT_ORIGINS = ["https://wakuwakudokiddokkioook.github.io", "http://localhost", "http://127.0.0.1"]
 CODE_FILE = Path(__file__).with_name("bridge-code.txt")
 CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: easy to read and type
 MAX_MESSAGE = 1 << 20  # 1 MB is far more than a pose needs

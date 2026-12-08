@@ -149,7 +149,7 @@ python bridge.py
 グリーンバックを使わずに、アバターだけを配信画面に重ねられます。
 
 1. ブリッジを起動して、ふだんどおり Web版を開き「PCブリッジに送信」をオンにする（カメラで動かす側）
-2. Web版の「外部連携」にある OBS 用 URL を「コピー」する（`https://yanasota-creator.github.io/mirror-mocap/?viewer`）
+2. Web版の「外部連携」にある OBS 用 URL を「コピー」する（`https://wakuwakudokiddokkioook.github.io/mirror-mocap/?viewer`）
 3. OBS の「ソース」→「＋」→「ブラウザ」で、URL に貼り付け、幅 1280・高さ 720 などにする
 4. OBS の画面に、背景が透明なアバターが出る。動きと表情は 1. のページから届く
 
@@ -193,5 +193,5 @@ mocopi や、iPhone の顔トラッキングアプリ（Waidayo など）は VMC
 
 送られてきた骨と表情だけを上書きするので、「顔は iPhone、体は内蔵カメラ」のような組み合わせもできます。
 
-- **安全のため**、公開中のWeb版（`https://yanasota-creator.github.io`）と、このPCで開いたページからの接続だけを受け付けます。ほかのサイトが勝手にアバターを動かしたり、チャットボックスに書き込んだりはできません
+- **安全のため**、公開中のWeb版（`https://wakuwakudokiddokkioook.github.io`）と、このPCで開いたページからの接続だけを受け付けます。ほかのサイトが勝手にアバターを動かしたり、チャットボックスに書き込んだりはできません
 - **確認済み**：開発環境で、Web版 → bridge.py → 受信テスト用プログラムまで、VMC（骨と表情）と VRChat（トラッカー、チャットボックス）のデータが正しい形式で届くことを確認しました。**実際の VSeeFace・Warudo・VRChat ではまだ試していません**
